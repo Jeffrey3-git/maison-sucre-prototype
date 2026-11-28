@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin · Maison Sucré</title>
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#6B1426" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%236B1426'/%3E%3Ctext x='32' y='42' font-family='Georgia,serif' font-style='italic' font-size='30' text-anchor='middle' fill='%23FBF3E6'%3EMS%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <link rel="stylesheet" href="assets/css/admin.css" />
+</head>
+<body class="admin">
+  <!-- Login -->
+  <section class="login" id="login">
+    <div class="login__art" aria-hidden="true">
+      <img src="https://images.unsplash.com/photo-1509365465985-25d11c17e812?auto=format&fit=crop&w=1200&q=80" alt="" />
+      <div class="login__quote">
+        <span class="logo logo--light"><span class="logo__mark">MS</span><span class="logo__word">Maison <em>Sucré</em></span></span>
+        <p>“Everything you need to run pre-orders, all in one calm place.”</p>
+      </div>
+    </div>
+    <div class="login__panel">
+      <form class="login__card" id="loginForm">
+        <span class="logo"><span class="logo__mark">MS</span><span class="logo__word">Maison <em>Sucré</em></span></span>
+        <h1>Welcome back</h1>
+        <p class="login__sub">Log in to manage your menu, orders and settings.</p>
+        <div class="field"><label for="lgEmail">Email</label><input id="lgEmail" type="email" value="owner@maisonsucre.demo" autocomplete="username" /></div>
+        <div class="field"><label for="lgPass">Password</label><input id="lgPass" type="password" value="preview123" autocomplete="current-password" /></div>
+        <button class="btn btn--primary btn--lg btn--block" type="submit">Log in</button>
+        <p class="login__hint">Preview: the details are filled in for you. Just press <b>Log in</b>.</p>
+        <a class="login__back" href="index.html">← Back to the website</a>
+      </form>
+    </div>
+  </section>
+
+  <!-- App -->
+  <div class="a-app" id="app" hidden>
+    <aside class="a-side" id="side">
+      <a href="index.html" class="logo logo--light a-side__logo" target="_blank" rel="noopener"><span class="logo__mark">MS</span><span class="logo__word">Maison <em>Sucré</em></span></a>
+      <nav class="a-nav" id="aNav">
+        <a href="#overview" data-view="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>Overview</a>
+        <a href="#orders" data-view="orders"><svg viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>Orders <span class="a-badge" id="newBadge"></span></a>
+        <a href="#production" data-view="production"><svg viewBox="0 0 24 24"><path d="M9 4h6v3H9zM6 6h12v15H6z"/><path d="M9 12h6M9 16h4"/></svg>Production list</a>
+        <a href="#menu" data-view="menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Menu &amp; availability</a>
+        <a href="#categories" data-view="categories"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Categories</a>
+        <a href="#signups" data-view="signups"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11l2 2 4-4"/></svg>Launch sign-ups</a>
+        <a href="#settings" data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
+      </nav>
+      <div class="a-side__foot">
+        <div class="a-status" id="sideStatus"></div>
+        <button class="a-logout" id="logout" type="button">Log out</button>
+      </div>
+    </aside>
+
+    <div class="a-main">
+      <header class="a-top">
+        <button class="a-burger" id="aBurger" aria-label="Open navigation"><i></i><i></i><i></i></button>
+        <div class="a-top__title" id="topTitle">Overview</div>
+        <div class="a-top__right">
+          <span class="a-clock" id="aClock"></span>
+          <a class="btn btn--ghost btn--sm" href="index.html" target="_blank" rel="noopener">View website ↗</a>
+          <span class="a-avatar" title="Owner">LO</span>
+        </div>
+      </header>
+      <main class="a-view" id="view"></main>
+    </div>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer a-drawer" id="aDrawer" aria-hidden="true"></aside>
+  <div class="modal" id="aModal" aria-hidden="true"><div class="modal__card" id="aModalCard"></div></div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="assets/js/store.js"></script>
+  <script src="assets/js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,709 @@
+/* ==========================================================================
+   Maison Sucré — customer site interactions
+   ========================================================================== */
+(function () {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const { fmtDate, fmtHour, fmtTime, money } = MS;
+  const ICON = {
+    plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+    minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
+    cal: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+    bag: '<svg viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>',
+    left: '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
+    right: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+    shield: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>',
+    star: '<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/></svg>',
+  };
+
+  /* ---------------- Cart (per-browser) ---------------- */
+  const CART_KEY = 'maisonSucre.proto.cart';
+  let cart = { date: null, lines: {}, note: '' };
+  try { cart = { ...cart, ...JSON.parse(localStorage.getItem(CART_KEY) || '{}') }; } catch {}
+  const saveCart = () => { try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch {} };
+  const item = (id) => MS.state.items.find((i) => i.id === id);
+  const cartLines = () => Object.entries(cart.lines).map(([id, qty]) => ({ it: item(id), qty })).filter((l) => l.it && l.qty > 0);
+  const cartCount = () => cartLines().reduce((s, l) => s + l.qty, 0);
+  const cartSubtotal = () => cartLines().reduce((s, l) => s + l.qty * l.it.price, 0);
+
+  let activeCat = 'all';
+  let pendingAdd = null;   // item id waiting for a date to be chosen
+  let calMonth = null;     // Date (UTC, 1st of month) shown in calendar
+  let calPick = null;      // date chosen in the modal (not yet confirmed)
+
+  /* ---------------- Context helpers ---------------- */
+  const openDate = () => MS.openProductionDate();
+  const ctxDate = () => cart.date || openDate();
+  function validateCartDate() {
+    if (cart.date && cart.date !== openDate()) {
+      const was = cart.date;
+      cart.date = null; saveCart();
+      if (cartCount()) toast(`Ordering for ${fmtDate(was)} has closed. Please choose a new date.`, { warn: true });
+      return false;
+    }
+    return true;
+  }
+
+  /* ---------------- Status bar ---------------- */
+  const hms = (ms) => {
+    const t = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    return (h ? `${h}h ` : '') + `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  };
+  function renderStatus() {
+    const bar = $('#statusbar'), txt = $('#statusText');
+    const od = openDate();
+    const S = MS.state.settings;
+    if (od) {
+      bar.classList.remove('is-closed');
+      const left = MS.closesAt() - MS.now();
+      const rolls = MS.categoryAllowedOn('cinnamon', od);
+      txt.innerHTML = `${rolls ? 'Cinnamon Roll Friday! ' : ''}Pre-orders open for <strong>${fmtDate(od)}</strong> · closes in <strong>${hms(left)}</strong>`;
+    } else {
+      bar.classList.add('is-closed');
+      if (S.paused) { txt.innerHTML = 'Online ordering is paused right now. Please check back soon.'; return; }
+      const nx = MS.nextOpening();
+      txt.innerHTML = nx
+        ? `Ordering is closed · opens <strong>${fmtDate(nx.at, { short: true })}, ${fmtHour(S.openHour)}</strong> for ${fmtDate(nx.productionDate, { short: true })} <span class="hide-sm">(in ${hms(nx.at - MS.now())})</span>`
+        : 'Ordering is closed right now.';
+    }
+  }
+
+  /* ---------------- Menu ---------------- */
+  function renderChips() {
+    const cats = MS.state.categories;
+    const counts = Object.fromEntries(cats.map((c) => [c.id, MS.state.items.filter((i) => i.cat === c.id).length]));
+    $('#chips').innerHTML = [`<button class="chip ${activeCat === 'all' ? 'is-active' : ''}" data-cat="all" role="tab">All <small>${MS.state.items.length}</small></button>`]
+      .concat(cats.map((c) => `<button class="chip ${activeCat === c.id ? 'is-active' : ''}" data-cat="${c.id}" role="tab">${esc(c.name)} <small>${counts[c.id]}</small></button>`))
+      .join('');
+  }
+  function renderContext() {
+    const el = $('#menuContext');
+    const od = openDate();
+    const S = MS.state.settings;
+    if (cart.date) {
+      el.innerHTML = `<div class="ctx">${ICON.cal}<span>Ordering for <strong>${fmtDate(cart.date, { longMonth: true })}</strong></span><button class="btn btn--ghost" data-action="pick-date">Change</button></div>`;
+    } else if (od) {
+      el.innerHTML = `<div class="ctx">${ICON.cal}<span>Choose your delivery day to start</span><button class="btn btn--primary" data-action="pick-date">Pick a date</button></div>`;
+    } else {
+      const nx = MS.nextOpening();
+      el.innerHTML = `<div class="ctx ctx--warn">${ICON.clock}<span>${S.paused ? 'Online ordering is paused' : `Ordering opens <strong>${nx ? fmtDate(nx.at, { short: true }) + ', ' + fmtHour(S.openHour) : 'soon'}</strong>`}</span></div>`;
+    }
+    $('#navDateText').textContent = cart.date ? fmtDate(cart.date, { short: true }) : 'Pick a date';
+  }
+  function itemState(it) {
+    const od = openDate();
+    const d = ctxDate();
+    const S = MS.state.settings;
+    if (!od) {
+      const nx = MS.nextOpening();
+      return { ok: false, kind: 'closed', hint: S.paused ? 'Ordering paused' : nx ? `Opens ${fmtDate(nx.at, { short: true })}, ${fmtHour(S.openHour)}` : 'Ordering closed' };
+    }
+    if (!MS.categoryAllowedOn(it.cat, d)) {
+      const od2 = MS.DAYS[S.weeklyOrderDay];
+      return { ok: false, kind: 'locked', hint: `${od2}s only · for ${MS.DAYS[(S.weeklyOrderDay + 1) % 7]}` };
+    }
+    if (MS.isSoldOut(it.id, d)) return { ok: false, kind: 'soldout', hint: `Sold out for ${fmtDate(d, { short: true })}` };
+    return { ok: true };
+  }
+  function cardHTML(it, i) {
+    const st = itemState(it);
+    const qty = cart.lines[it.id] || 0;
+    const isRoll = MS.cat(it.cat)?.schedule === 'weekly';
+    const tag = st.kind === 'locked' ? `<span class="card__tag card__tag--rolls">${MS.DAYS[MS.state.settings.weeklyOrderDay].slice(0, 3)} only</span>`
+      : it.tag ? `<span class="card__tag ${isRoll ? 'card__tag--rolls' : ''}">${esc(it.tag)}</span>` : '';
+    let foot;
+    if (st.ok && qty) foot = `<div class="stepper" aria-label="Quantity"><button data-dec="${it.id}" aria-label="Remove one">${ICON.minus}</button><span>${qty}</span><button data-inc="${it.id}" aria-label="Add one">${ICON.plus}</button></div>`;
+    else if (st.ok) foot = `<button class="add" data-add="${it.id}">${ICON.plus}Add</button>`;
+    else foot = `<span class="card__hint">${st.kind === 'closed' ? ICON.clock : st.kind === 'locked' ? ICON.lock : ''} ${esc(st.hint)}</span><button class="add" disabled>${st.kind === 'soldout' ? 'Sold out' : 'Add'}</button>`;
+    const src = MS.imgOf(it, 640);
+    return `<article class="card ${st.kind === 'soldout' ? 'is-soldout' : ''} ${st.kind === 'locked' ? 'is-locked' : ''}" style="animation-delay:${Math.min(i, 8) * 45}ms" data-id="${it.id}">
+      <div class="card__media"><img src="${src}" alt="${esc(it.name)}" loading="lazy" onload="this.classList.add('is-ready')" onerror="this.remove()" />${tag}</div>
+      <div class="card__body">
+        <div class="card__row"><h4 class="card__name">${esc(it.name)}</h4><span class="card__price">${money(it.price)}</span></div>
+        <p class="card__desc">${esc(it.desc)}</p>
+        <div class="card__foot">${foot}</div>
+      </div></article>`;
+  }
+  function renderMenu() {
+    const grid = $('#menuGrid');
+    const cats = MS.state.categories.filter((c) => activeCat === 'all' || c.id === activeCat);
+    let html = '', i = 0;
+    const S = MS.state.settings;
+    cats.forEach((c) => {
+      const items = MS.state.items.filter((it) => it.cat === c.id);
+      if (!items.length) return;
+      const sched = c.schedule === 'weekly'
+        ? `<span class="pill pill--gold">${MS.DAYS[S.weeklyOrderDay]}s only</span> Order ${MS.DAYS[S.weeklyOrderDay]} ${fmtHour(S.openHour)}–${fmtHour(S.closeHour)} · delivered ${MS.DAYS[(S.weeklyOrderDay + 1) % 7]}`
+        : `Order the day before, ${fmtHour(S.openHour)}–${fmtHour(S.closeHour)}`;
+      html += `<div class="cat-head"><h3>${esc(c.name)}</h3><p>${sched}</p></div>`;
+      items.forEach((it) => { html += cardHTML(it, i++); });
+    });
+    grid.innerHTML = html || '<p class="empty">No items in this category yet.</p>';
+  }
+  function refreshCard(id) {
+    const el = $(`.card[data-id="${id}"]`);
+    if (!el) return;
+    const it = item(id);
+    const tmp = document.createElement('div');
+    tmp.innerHTML = cardHTML(it, 0);
+    const foot = $('.card__foot', tmp);
+    $('.card__foot', el).replaceWith(foot);
+  }
+
+  /* ---------------- Cart actions ---------------- */
+  function add(id, sourceEl) {
+    if (!openDate()) return toast('Ordering is closed right now.', { warn: true });
+    if (!cart.date) { pendingAdd = id; openDateModal(); return; }
+    const it = item(id);
+    const st = itemState(it);
+    if (!st.ok) return toast(st.hint, { warn: true });
+    cart.lines[id] = (cart.lines[id] || 0) + 1;
+    saveCart();
+    if (sourceEl) flyToCart(sourceEl, it);
+    toast(`<img src="${MS.imgOf(it, 120)}" alt="" />${esc(it.name)} added to your basket`);
+    refreshCard(id); renderCartUI();
+  }
+  function setQty(id, q) {
+    if (q <= 0) delete cart.lines[id]; else cart.lines[id] = q;
+    saveCart(); refreshCard(id); renderCartUI();
+  }
+  function flyToCart(srcEl, it) {
+    const card = srcEl.closest('.card');
+    const img = card && $('img', card);
+    const target = window.innerWidth < 960 && !$('#mbar').hidden ? $('#mbar') : $('#cartBtn');
+    if (!img || !target) return bumpCart();
+    const r = img.getBoundingClientRect(), t = target.getBoundingClientRect();
+    const f = document.createElement('img');
+    f.src = img.src; f.className = 'fly';
+    const size = 70;
+    Object.assign(f.style, { left: r.left + r.width / 2 - size / 2 + 'px', top: r.top + r.height / 2 - size / 2 + 'px', width: size + 'px', height: size + 'px' });
+    document.body.appendChild(f);
+    requestAnimationFrame(() => {
+      const dx = t.left + t.width / 2 - (r.left + r.width / 2), dy = t.top + t.height / 2 - (r.top + r.height / 2);
+      f.style.transform = `translate(${dx}px, ${dy}px) scale(.25)`;
+      f.style.opacity = '.4';
+    });
+    setTimeout(() => { f.remove(); bumpCart(); }, 800);
+  }
+  function bumpCart() { const b = $('#cartBtn'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }
+
+  function renderCartUI() {
+    const n = cartCount();
+    const c = $('#cartCount'); c.textContent = n; c.classList.toggle('has', n > 0);
+    const mbar = $('#mbar');
+    mbar.hidden = n === 0;
+    requestAnimationFrame(() => mbar.classList.toggle('is-on', n > 0));
+    $('#mbarCount').textContent = n; $('#mbarTotal').textContent = money(cartSubtotal());
+    document.body.classList.toggle('has-cart', n > 0);
+    renderDrawer();
+  }
+  function renderDrawer() {
+    const lines = cartLines();
+    $('#drawerDate').innerHTML = cart.date ? `${ICON.cal} For ${fmtDate(cart.date, { longMonth: true })} · change` : `${ICON.cal} Choose a delivery date`;
+    const body = $('#drawerBody'), foot = $('#drawerFoot');
+    if (!lines.length) {
+      body.innerHTML = `<div class="empty"><div class="empty__ico">${ICON.bag}</div><h4>Your basket is empty</h4><p>Add something delicious from the menu to get started.</p><button class="btn btn--primary" data-action="browse">Browse the menu</button></div>`;
+      foot.innerHTML = ''; foot.style.display = 'none';
+      return;
+    }
+    foot.style.display = '';
+    body.innerHTML = lines.map(({ it, qty }) => `
+      <div class="line">
+        <img src="${MS.imgOf(it, 160)}" alt="" />
+        <div><div class="line__name">${esc(it.name)}</div><div class="line__price">${money(it.price)} each</div></div>
+        <div class="line__right">
+          <div class="mini-stepper"><button data-dec="${it.id}" aria-label="Remove one">${ICON.minus}</button><span>${qty}</span><button data-inc="${it.id}" aria-label="Add one">${ICON.plus}</button></div>
+          <button class="line__rm" data-rm="${it.id}">Remove</button>
+        </div>
+      </div>`).join('') + `
+      <div class="field" style="margin:20px 0 12px">
+        <label for="note">Special message <span style="font-weight:500;color:var(--ink-soft)">(optional)</span></label>
+        <textarea id="note" maxlength="240" placeholder='e.g. "less sugar", "no onions", "it’s a birthday!"'>${esc(cart.note)}</textarea>
+      </div>`;
+    const ok = !!(cart.date && openDate() === cart.date);
+    foot.innerHTML = `
+      <div class="totals">
+        <div><span>Subtotal</span><strong>${money(cartSubtotal())}</strong></div>
+        <div class="muted"><span>Delivery</span><span>Calculated at checkout</span></div>
+      </div>
+      ${!cart.date ? `<button class="btn btn--primary btn--lg btn--block" data-action="pick-date">${ICON.cal} Choose delivery date</button>`
+        : `<button class="btn btn--primary btn--lg btn--block" data-action="checkout" ${ok ? '' : 'disabled'}>Checkout · ${money(cartSubtotal())}</button>`}
+      <p class="fine">Order before ${fmtHour(MS.state.settings.closeHour)} today for delivery on your chosen day.</p>`;
+  }
+
+  /* ---------------- Overlays ---------------- */
+  let openLayer = null;
+  function showLayer(el) {
+    if (openLayer && openLayer !== el) hideLayer(openLayer, true);
+    openLayer = el;
+    el.classList.add(el.classList.contains('drawer') ? 'is-open' : 'is-open');
+    el.setAttribute('aria-hidden', 'false');
+    $('#scrim').classList.add('is-on');
+    document.body.classList.add('no-scroll');
+    const card = el.classList.contains('drawer') ? el : $('.modal__card', el);
+    if (card) { card.setAttribute('tabindex', '-1'); setTimeout(() => card.focus({ preventScroll: true }), 350); }
+  }
+  function hideLayer(el = openLayer, swap) {
+    if (!el) return;
+    el.classList.remove('is-open'); el.setAttribute('aria-hidden', 'true');
+    if (!swap) { $('#scrim').classList.remove('is-on'); document.body.classList.remove('no-scroll'); openLayer = null; }
+    if (el.id === 'dateModal') pendingAdd = null;
+  }
+  const openCart = () => { validateCartDate(); renderCartUI(); renderContext(); showLayer($('#drawer')); };
+
+  /* ---------------- Date picker ---------------- */
+  function openDateModal() {
+    validateCartDate();
+    const n = MS.now();
+    calPick = cart.date || openDate();
+    calMonth = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1));
+    if (calPick) { const p = MS.fromYmd(calPick); calMonth = new Date(Date.UTC(p.getUTCFullYear(), p.getUTCMonth(), 1)); }
+    renderCal(); showLayer($('#dateModal'));
+  }
+  function renderCal() {
+    const n = MS.now();
+    const first = calMonth;
+    const minMonth = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), 1));
+    const maxMonth = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 2, 1));
+    const daysIn = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    const lead = (first.getUTCDay() + 6) % 7; // Monday first
+    const today = MS.ymd(n);
+    const rollsDow = (MS.state.settings.weeklyOrderDay + 1) % 7;
+    let cells = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d) => `<div class="cal__dow">${d}</div>`).join('');
+    for (let i = 0; i < lead; i++) cells += '<div></div>';
+    for (let d = 1; d <= daysIn; d++) {
+      const dt = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), d));
+      const key = MS.ymd(dt);
+      const st = MS.dayStatus(key);
+      const cls = ['cal__day', key === today ? 'is-today' : '', key === calPick ? 'is-sel' : '', dt.getUTCDay() === rollsDow && key > today ? 'is-rolls' : '', st.reason === 'blocked' ? 'is-blocked' : ''].join(' ');
+      cells += `<button class="${cls}" ${st.ok ? 'data-ok' : ''} data-day="${key}" title="${esc(st.label || (st.ok ? 'Open for ordering' : ''))}" ${st.reason === 'past' ? 'disabled' : ''}>${d}</button>`;
+    }
+    $('#cal').innerHTML = `
+      <div class="cal__top"><strong>${MS.MONTHS[first.getUTCMonth()]} ${first.getUTCFullYear()}</strong>
+        <div class="cal__nav"><button data-cal="-1" ${first <= minMonth ? 'disabled' : ''} aria-label="Previous month">${ICON.left}</button><button data-cal="1" ${first >= maxMonth ? 'disabled' : ''} aria-label="Next month">${ICON.right}</button></div>
+      </div>
+      <div class="cal__grid">${cells}</div>`;
+    renderCalInfo();
+  }
+  function renderCalInfo(hoverKey) {
+    const info = $('#calInfo');
+    const S = MS.state.settings;
+    const od = openDate();
+    info.classList.remove('cal__info--warn');
+    if (hoverKey && hoverKey !== calPick) {
+      const st = MS.dayStatus(hoverKey);
+      if (!st.ok) { info.classList.add('cal__info--warn'); info.innerHTML = `<span class="ico">${ICON.lock}</span><span><b>${fmtDate(hoverKey)}</b>: ${esc(st.label || 'Not available')}</span>`; return; }
+    }
+    if (calPick) {
+      const rolls = MS.categoryAllowedOn('cinnamon', calPick);
+      info.innerHTML = `<span class="ico">${ICON.clock}</span><span>Ordering for <b>${fmtDate(calPick, { longMonth: true })}</b> closes <b>today at ${fmtHour(S.closeHour)}</b> (in ${hms(MS.closesAt() - MS.now())}).${rolls ? '<br/>★ It’s cinnamon roll day: signature rolls are available!' : ''}</span>`;
+    } else if (!od) {
+      info.classList.add('cal__info--warn');
+      const nx = MS.nextOpening();
+      info.innerHTML = `<span class="ico">${ICON.clock}</span><span>${S.paused ? 'Online ordering is paused right now.' : `Ordering is closed right now. The next window opens <b>${nx ? fmtDate(nx.at) + ' at ' + fmtHour(S.openHour) : 'soon'}</b> for ${nx ? fmtDate(nx.productionDate) : 'the next day'}.`}</span>`;
+    } else {
+      info.innerHTML = `<span class="ico">${ICON.cal}</span><span>Tap a highlighted date to continue.</span>`;
+    }
+    $('#dateConfirm').disabled = !calPick;
+  }
+  function confirmDate() {
+    if (!calPick || !MS.dayStatus(calPick).ok) return;
+    const changed = cart.date !== calPick;
+    cart.date = calPick;
+    if (changed) {
+      const removed = [];
+      Object.keys(cart.lines).forEach((id) => {
+        const it = item(id);
+        if (!it || !MS.categoryAllowedOn(it.cat, calPick) || MS.isSoldOut(id, calPick)) { removed.push(it ? it.name : id); delete cart.lines[id]; }
+      });
+      if (removed.length) toast(`Removed ${removed.join(', ')}: not available for ${fmtDate(calPick, { short: true })}`, { warn: true });
+    }
+    saveCart();
+    const p = pendingAdd; pendingAdd = null;
+    hideLayer();
+    renderAll();
+    if (p) setTimeout(() => add(p, $(`.card[data-id="${p}"] .add`)), 250);
+    else if (changed) { toast(`Ordering for ${fmtDate(calPick, { longMonth: true })}`); document.getElementById('menu').scrollIntoView({ behavior: 'smooth' }); }
+  }
+
+  /* ---------------- Checkout ---------------- */
+  let co = { step: 'details', details: { name: '', phone: '', zone: '', address: '', landmark: '' }, pay: 'momo', network: 'MTN', momo: '' };
+  try { const d = JSON.parse(localStorage.getItem('maisonSucre.proto.details') || 'null'); if (d) co.details = { ...co.details, ...d }; } catch {}
+  function openCheckout() {
+    if (!validateCartDate() || !cart.date) return openDateModal();
+    if (!cartCount()) return;
+    co.step = 'details';
+    renderCheckout(); showLayer($('#checkout'));
+  }
+  function setProgress(step) {
+    const order = ['details', 'pay', 'done'];
+    const idx = order.indexOf(step === 'processing' ? 'pay' : step);
+    $$('#coProgress [data-step]').forEach((s) => {
+      const i = order.indexOf(s.dataset.step);
+      s.classList.toggle('is-done', i < idx || step === 'done');
+      s.classList.toggle('is-cur', i === idx && step !== 'done');
+    });
+  }
+  const zone = () => MS.state.settings.zones.find((z) => z.id === co.details.zone);
+  function summaryHTML(withItems = true, order) {
+    const lines = order ? order.items.map((x) => ({ name: x.name, qty: x.qty, price: x.price })) : cartLines().map((l) => ({ name: l.it.name, qty: l.qty, price: l.it.price }));
+    const sub = lines.reduce((s, l) => s + l.qty * l.price, 0);
+    const fee = order ? order.deliveryFee : zone() ? zone().fee : null;
+    return `<div class="summary">
+      ${withItems ? `<div class="summary__items">${lines.map((l) => `<div><span>${l.qty} × ${esc(l.name)}</span><span>${money(l.qty * l.price)}</span></div>`).join('')}</div>` : ''}
+      <div class="summary__row"><span>Delivery date</span><strong>${fmtDate(order ? order.productionDate : cart.date, { longMonth: true })}</strong></div>
+      ${(order ? order.note : cart.note) ? `<div class="summary__row"><span>Message</span><span style="text-align:right">“${esc(order ? order.note : cart.note)}”</span></div>` : ''}
+      <div class="summary__row"><span>Subtotal</span><span>${money(sub)}</span></div>
+      <div class="summary__row"><span>Delivery${zone() || order ? ` · ${esc(order ? order.customer.zone : zone().name)}` : ''}</span><span>${fee == null ? 'Select area' : money(fee)}</span></div>
+      <div class="summary__row" style="font-size:1.1rem;padding-top:8px;border-top:1px dashed var(--line)"><span style="color:var(--cocoa);font-weight:800">Total</span><strong>${money(sub + (fee || 0))}</strong></div>
+    </div>`;
+  }
+  function renderCheckout() {
+    setProgress(co.step);
+    const body = $('#coBody');
+    const S = MS.state.settings;
+    if (co.step === 'details') {
+      const d = co.details;
+      body.innerHTML = `<div class="co-step">
+        <h3>Delivery details</h3>
+        <p class="modal__sub">Where should we bring your order on ${fmtDate(cart.date, { longMonth: true })}?</p>
+        <form class="co-form" id="detailsForm" novalidate>
+          <div class="field-row">
+            <div class="field"><label for="dName">Full name</label><input id="dName" name="name" autocomplete="name" value="${esc(d.name)}" placeholder="Ama Mensah" /></div>
+            <div class="field"><label for="dPhone">Phone number</label><input id="dPhone" name="phone" inputmode="tel" autocomplete="tel" value="${esc(d.phone)}" placeholder="024 000 0000" /></div>
+          </div>
+          <div class="field"><label for="dZone">Delivery area</label>
+            <select id="dZone" name="zone"><option value="">Select your area…</option>${S.zones.map((z) => `<option value="${z.id}" ${z.id === d.zone ? 'selected' : ''}>${esc(z.name)} · ${money(z.fee)}</option>`).join('')}</select>
+          </div>
+          <div class="field"><label for="dAddr">Delivery address</label><input id="dAddr" name="address" autocomplete="street-address" value="${esc(d.address)}" placeholder="House number, street or hall & room" /></div>
+          <div class="field"><label for="dLand">Landmark <span style="font-weight:500;color:var(--ink-soft)">(optional)</span></label><input id="dLand" name="landmark" value="${esc(d.landmark)}" placeholder="e.g. opposite the Shell station" /></div>
+        </form>
+        <div id="detailsSummary">${summaryHTML(false)}</div>
+        <button class="btn btn--primary btn--lg btn--block" data-action="to-pay">Continue to payment</button>
+      </div>`;
+      return;
+    }
+    if (co.step === 'pay') {
+      const total = cartSubtotal() + (zone() ? zone().fee : 0);
+      if (!co.momo) co.momo = co.details.phone;
+      body.innerHTML = `<div class="co-step">
+        <h3>Payment</h3>
+        <p class="modal__sub">Pay the full total now to confirm your order before the ${fmtHour(S.closeHour)} cut-off.</p>
+        ${summaryHTML(true)}
+        <div class="paytabs">
+          <button class="paytab ${co.pay === 'momo' ? 'is-on' : ''}" data-pay="momo"><strong>Mobile Money</strong><small>MTN · Telecel · AirtelTigo</small></button>
+          <button class="paytab ${co.pay === 'card' ? 'is-on' : ''}" data-pay="card"><strong>Card</strong><small>Visa · Mastercard</small></button>
+        </div>
+        <div class="co-form" style="margin-top:0">
+        ${co.pay === 'momo' ? `
+          <div class="networks">
+            ${[['MTN', '#FFCB05', '#000'], ['Telecel', '#E60000', '#fff'], ['AirtelTigo', '#0B4EA2', '#fff']].map(([n, bg, fg]) => `<button class="network ${co.network === n ? 'is-on' : ''}" data-net="${n}"><i style="background:${bg};color:${fg}">${n.slice(0, 2).toUpperCase()}</i>${n}</button>`).join('')}
+          </div>
+          <div class="field"><label for="momo">Mobile Money number</label><input id="momo" inputmode="tel" value="${esc(co.momo)}" placeholder="024 000 0000" /></div>`
+        : `
+          <div class="field"><label for="cardNo">Card number</label><input id="cardNo" inputmode="numeric" autocomplete="cc-number" placeholder="4242 4242 4242 4242" maxlength="19" /></div>
+          <div class="field-row">
+            <div class="field"><label for="cardExp">Expiry</label><input id="cardExp" inputmode="numeric" autocomplete="cc-exp" placeholder="MM / YY" maxlength="7" /></div>
+            <div class="field"><label for="cardCvc">CVC</label><input id="cardCvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" /></div>
+          </div>`}
+        </div>
+        <button class="btn btn--primary btn--lg btn--block" data-action="pay">${ICON.lock} Pay ${money(total)}</button>
+        <div class="secure">${ICON.shield} Secured by our payment partner. Demo only: no money is charged.</div>
+        <button class="btn btn--ghost btn--block" style="margin-top:10px" data-action="back-details">Back to details</button>
+      </div>`;
+      return;
+    }
+    if (co.step === 'processing') {
+      body.innerHTML = co.pay === 'momo'
+        ? `<div class="co-step processing"><div class="phone"><span>Approve ${money(cartSubtotal() + zone().fee)} to Maison Sucré?</span></div><h3 style="padding:0">Check your phone</h3><p>We’ve sent a payment prompt to <b>${esc(co.momo)}</b>. Enter your ${esc(co.network)} MoMo PIN to approve.</p><div class="spinner"></div></div>`
+        : `<div class="co-step processing"><div class="spinner"></div><h3 style="padding:0">Processing payment…</h3><p>Please don’t close this window.</p></div>`;
+      return;
+    }
+    if (co.step === 'done') {
+      const o = co.order;
+      body.innerHTML = `<div class="co-step done">
+        <div class="tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
+        <h3>Thank you, ${esc(o.customer.name.split(' ')[0])}!</h3>
+        <p class="modal__sub" style="margin:0">Your order is confirmed and paid.</p>
+        <div class="order-no">${o.number}</div>
+        <p style="font-size:.92rem;margin-bottom:12px">We’ll make it fresh and deliver on <b>${fmtDate(o.productionDate, { longMonth: true })}</b>.</p>
+        ${summaryHTML(true, o)}
+        <button class="btn btn--primary btn--lg btn--block" data-action="finish">Back to Maison Sucré</button>
+        <a class="btn btn--ghost btn--block" href="admin.html" target="_blank" rel="noopener">See it in the admin dashboard ↗</a>
+      </div>`;
+    }
+  }
+  function readDetails() {
+    const f = $('#detailsForm'); if (!f) return;
+    ['name', 'phone', 'zone', 'address', 'landmark'].forEach((k) => { co.details[k] = f.elements[k].value.trim(); });
+  }
+  function fieldErr(el, msg) {
+    const wrap = el.closest('.field'); wrap.classList.add('has-error');
+    if (!$('.field__err', wrap)) wrap.insertAdjacentHTML('beforeend', `<span class="field__err">${msg}</span>`);
+  }
+  function clearErrs(scope) { $$('.has-error', scope).forEach((w) => { w.classList.remove('has-error'); $('.field__err', w)?.remove(); }); }
+  const validPhone = (v) => v.replace(/\D/g, '').length >= 9;
+  function toPay() {
+    readDetails();
+    const f = $('#detailsForm'); clearErrs(f);
+    let bad = false;
+    if (co.details.name.length < 2) { fieldErr(f.elements.name, 'Please enter your name'); bad = true; }
+    if (!validPhone(co.details.phone)) { fieldErr(f.elements.phone, 'Enter a valid phone number'); bad = true; }
+    if (!co.details.zone) { fieldErr(f.elements.zone, 'Choose your delivery area'); bad = true; }
+    if (co.details.address.length < 4) { fieldErr(f.elements.address, 'Add your delivery address'); bad = true; }
+    if (bad) return;
+    try { localStorage.setItem('maisonSucre.proto.details', JSON.stringify(co.details)); } catch {}
+    co.step = 'pay'; renderCheckout(); $('#checkout .modal__card').scrollTop = 0;
+  }
+  function pay() {
+    const body = $('#coBody'); clearErrs(body);
+    if (co.pay === 'momo') {
+      co.momo = $('#momo').value.trim();
+      if (!validPhone(co.momo)) return fieldErr($('#momo'), 'Enter your Mobile Money number');
+    } else {
+      const no = $('#cardNo').value.replace(/\s/g, ''), exp = $('#cardExp').value, cvc = $('#cardCvc').value;
+      let bad = false;
+      if (no.length < 12) { fieldErr($('#cardNo'), 'Enter a valid card number'); bad = true; }
+      if (!/^\d{2}\s?\/\s?\d{2}$/.test(exp)) { fieldErr($('#cardExp'), 'MM / YY'); bad = true; }
+      if (cvc.length < 3) { fieldErr($('#cardCvc'), '3–4 digits'); bad = true; }
+      if (bad) return;
+    }
+    // Cut-off check at the moment of payment
+    if (openDate() !== cart.date) {
+      toast(`Sorry, ordering for ${fmtDate(cart.date)} closed at ${fmtHour(MS.state.settings.closeHour)}.`, { warn: true });
+      hideLayer(); validateCartDate(); renderAll(); return;
+    }
+    co.step = 'processing'; renderCheckout();
+    setTimeout(() => {
+      const order = MS.placeOrder({
+        productionDate: cart.date,
+        items: cartLines().map((l) => ({ id: l.it.id, name: l.it.name, price: l.it.price, qty: l.qty })),
+        note: cart.note,
+        customer: { name: co.details.name, phone: co.details.phone, address: co.details.address + (co.details.landmark ? ` (${co.details.landmark})` : '') },
+        zoneId: co.details.zone,
+        paymentMethod: co.pay === 'momo' ? `${co.network} MoMo` : 'Card',
+      });
+      co.order = order; co.step = 'done';
+      cart = { date: null, lines: {}, note: '' }; saveCart();
+      renderCheckout(); renderAll(); confetti();
+    }, co.pay === 'momo' ? 3600 : 2200);
+  }
+
+  /* ---------------- Rolls countdown ---------------- */
+  function renderRolls() {
+    const w = MS.nextWeeklyWindow();
+    const el = $('#rollsCountdown'); if (!el) return;
+    const day = MS.DAYS[MS.state.settings.weeklyOrderDay];
+    let target, note;
+    if (!w) { target = MS.now(); note = 'Check back soon'; }
+    else if (w.isOpen) { target = w.close; note = `left to order for ${MS.DAYS[(MS.state.settings.weeklyOrderDay + 1) % 7]}. Rolls are open now!`; }
+    else { target = w.open; note = `until ${day} ordering opens (${fmtHour(MS.state.settings.openHour)})`; }
+    let t = Math.max(0, Math.floor((target - MS.now()) / 1000));
+    const vals = { d: Math.floor(t / 86400), h: Math.floor((t % 86400) / 3600), m: Math.floor((t % 3600) / 60), s: t % 60 };
+    Object.entries(vals).forEach(([k, v]) => { const n = $(`[data-u="${k}"]`, el); const s = k === 'd' ? String(v) : String(v).padStart(2, '0'); if (n.textContent !== s) n.textContent = s; });
+    $('#rollsNote').textContent = note;
+    $('#rollsCta').textContent = w && w.isOpen ? 'Order cinnamon rolls now' : 'See the cinnamon rolls';
+  }
+
+  /* ---------------- Contact ---------------- */
+  function renderContact() {
+    const c = MS.state.settings.contact;
+    const rows = [
+      ['Phone', c.phone, '<svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>', c.phone ? `tel:${c.phone}` : ''],
+      ['WhatsApp', c.whatsapp, '<svg viewBox="0 0 24 24"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3L3 21z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-2-2l.8-1-1-2L9 9.5z"/></svg>', c.whatsapp ? `https://wa.me/${c.whatsapp.replace(/\D/g, '')}` : ''],
+      ['Instagram', c.instagram, '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>', c.instagram ? `https://instagram.com/${c.instagram.replace('@', '')}` : ''],
+      ['TikTok', c.tiktok, '<svg viewBox="0 0 24 24"><path d="M14 3v11.5a3.5 3.5 0 1 1-3.5-3.5"/><path d="M14 3c.5 2.8 2.4 4.6 5 5"/></svg>', c.tiktok ? `https://tiktok.com/@${c.tiktok.replace('@', '')}` : ''],
+    ];
+    $('#contactGrid').innerHTML = rows.map(([label, val, ico, href]) => `
+      <${href ? `a href="${esc(href)}" target="_blank" rel="noopener"` : 'div'} class="contact__item reveal is-in">
+        <div class="contact__ico">${ico}</div>
+        <div><h4>${label}</h4><p>${val ? esc(val) : '<span class="soon">Coming soon</span>'}</p></div>
+      </${href ? 'a' : 'div'}>`).join('');
+  }
+
+  /* ---------------- Prototype controls ---------------- */
+  function renderProto() {
+    const sim = MS.getSim();
+    $('#protoPresets').innerHTML = Object.entries(MS.SIM_PRESETS).map(([k, p]) => `<button data-preset="${k}" class="${sim.mode === k ? 'is-on' : ''}">${p.label}</button>`).join('');
+  }
+  function renderProtoClock() {
+    const n = MS.now();
+    $('#protoClock').textContent = `${MS.getSim().mode === 'live' ? 'Ghana time' : 'Simulated Ghana time'}: ${fmtDate(n, { short: true })}, ${fmtTime(n)}:${String(n.getUTCSeconds()).padStart(2, '0')}`;
+  }
+
+  /* ---------------- Toasts & confetti ---------------- */
+  function toast(html, { warn } = {}) {
+    const t = document.createElement('div');
+    t.className = 'toast' + (warn ? ' toast--warn' : '');
+    t.innerHTML = html;
+    $('#toasts').appendChild(t);
+    while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
+    setTimeout(() => { t.classList.add('is-out'); setTimeout(() => t.remove(), 300); }, warn ? 4200 : 2400);
+  }
+  function confetti() {
+    const cv = $('#confetti'), ctx = cv.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; ctx.scale(dpr, dpr);
+    const colors = ['#6B1426', '#8E2238', '#C04A5E', '#F2DAD4', '#F2DDBE', '#E9B872'];
+    const ps = Array.from({ length: 160 }, () => ({
+      x: innerWidth / 2 + (Math.random() - .5) * 200, y: innerHeight * .35,
+      vx: (Math.random() - .5) * 14, vy: -Math.random() * 14 - 4, s: Math.random() * 7 + 4,
+      r: Math.random() * Math.PI, vr: (Math.random() - .5) * .3, c: colors[(Math.random() * colors.length) | 0], round: Math.random() > .6,
+    }));
+    let f = 0;
+    (function tick() {
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      ps.forEach((p) => {
+        p.vy += .32; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+        if (p.round) { ctx.beginPath(); ctx.arc(0, 0, p.s / 2, 0, 7); ctx.fill(); } else ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2);
+        ctx.restore();
+      });
+      if (++f < 200) requestAnimationFrame(tick); else ctx.clearRect(0, 0, innerWidth, innerHeight);
+    })();
+  }
+
+  /* ---------------- Render all ---------------- */
+  function renderAll() {
+    validateCartDate();
+    renderStatus(); renderContext(); renderChips(); renderMenu(); renderCartUI(); renderRolls(); renderContact(); renderProto(); renderProtoClock();
+  }
+
+  /* ---------------- Events ---------------- */
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('button, a, [data-close]');
+    if (!t) { if (e.target.id === 'scrim') hideLayer(); return; }
+    const d = t.dataset;
+    if (t.hasAttribute('data-close')) return hideLayer();
+    if (d.add) return add(d.add, t);
+    if (d.inc) { const q = (cart.lines[d.inc] || 0) + 1; return setQty(d.inc, q); }
+    if (d.dec) return setQty(d.dec, (cart.lines[d.dec] || 0) - 1);
+    if (d.rm) return setQty(d.rm, 0);
+    if (d.cat) {
+      activeCat = d.cat; renderChips(); renderMenu();
+      const top = $('#menuGrid').getBoundingClientRect().top + scrollY - 200;
+      if (scrollY > top) scrollTo({ top, behavior: 'smooth' });
+      return;
+    }
+    if (d.cal) { calMonth = new Date(Date.UTC(calMonth.getUTCFullYear(), calMonth.getUTCMonth() + Number(d.cal), 1)); return renderCal(); }
+    if (d.day) {
+      if (t.hasAttribute('data-ok')) { calPick = d.day; renderCal(); }
+      else renderCalInfo(d.day);
+      return;
+    }
+    if (d.pay) { co.pay = d.pay; return renderCheckout(); }
+    if (d.net) { co.momo = $('#momo')?.value || co.momo; co.network = d.net; return renderCheckout(); }
+    if (d.preset) {
+      MS.applyPreset(d.preset);
+      cart.date = null; saveCart();
+      renderAll();
+      toast(d.preset === 'live' ? 'Back to real Ghana time' : `Preview time: ${MS.SIM_PRESETS[d.preset].label}`);
+      return;
+    }
+    switch (d.action) {
+      case 'pick-date': return openDateModal();
+      case 'checkout': hideLayer(); return setTimeout(openCheckout, 200);
+      case 'browse': hideLayer(); return document.getElementById('menu').scrollIntoView({ behavior: 'smooth' });
+      case 'to-pay': return toPay();
+      case 'back-details': co.step = 'details'; return renderCheckout();
+      case 'pay': return pay();
+      case 'finish': hideLayer(); return scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+  document.addEventListener('mouseover', (e) => {
+    const b = e.target.closest('.cal__day:not([data-ok])');
+    if (b && b.dataset.day && !b.disabled) renderCalInfo(b.dataset.day);
+  });
+  $('#cal').addEventListener('mouseleave', () => renderCalInfo());
+  $('#dateConfirm').addEventListener('click', confirmDate);
+  $('#scrim').addEventListener('click', () => hideLayer());
+  $('#cartBtn').addEventListener('click', openCart);
+  $('#mbar').addEventListener('click', openCart);
+  $('#navDate').addEventListener('click', openDateModal);
+  $('#drawerDate').addEventListener('click', () => { hideLayer(); setTimeout(openDateModal, 200); });
+  $('#heroOrder').addEventListener('click', () => {
+    if (!openDate()) { document.getElementById('menu').scrollIntoView({ behavior: 'smooth' }); return toast('Ordering is closed right now. Browse the menu and come back when it opens!', { warn: true }); }
+    openDateModal();
+  });
+  $('#rollsCta').addEventListener('click', () => {
+    activeCat = 'cinnamon'; renderChips(); renderMenu();
+    document.getElementById('menu').scrollIntoView({ behavior: 'smooth' });
+  });
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'note') { cart.note = e.target.value; saveCart(); }
+    if (e.target.id === 'dZone') { readDetails(); $('#detailsSummary').innerHTML = summaryHTML(false); }
+    if (e.target.closest('.has-error')) { const w = e.target.closest('.has-error'); w.classList.remove('has-error'); $('.field__err', w)?.remove(); }
+    if (e.target.id === 'cardNo') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 16).replace(/(.{4})/g, '$1 ').trim();
+    if (e.target.id === 'cardExp') { let v = e.target.value.replace(/\D/g, '').slice(0, 4); if (v.length > 2) v = v.slice(0, 2) + ' / ' + v.slice(2); e.target.value = v; }
+    if (e.target.id === 'cardCvc') e.target.value = e.target.value.replace(/\D/g, '');
+  });
+  document.addEventListener('change', (e) => { if (e.target.id === 'dZone') { readDetails(); $('#detailsSummary').innerHTML = summaryHTML(false); } });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (openLayer && !(openLayer.id === 'checkout' && co.step === 'processing')) hideLayer(); $('#proto').classList.remove('is-open'); }
+  });
+
+  // Launch sign-up
+  $('#launchForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target; clearErrs(f);
+    const name = f.elements.name.value.trim(), contact = f.elements.contact.value.trim();
+    let bad = false;
+    if (name.length < 2) { fieldErr(f.elements.name, 'Please tell us your name'); bad = true; }
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact);
+    if (!isEmail && !validPhone(contact)) { fieldErr(f.elements.contact, 'Enter a phone number or email'); bad = true; }
+    if (bad) return;
+    MS.addSignup(name, contact);
+    $('#launchDoneText').textContent = `Thanks, ${name.split(' ')[0]}! We’ll ${isEmail ? 'email' : 'text'} you before launch day.`;
+    $('#launchDone').hidden = false;
+    confetti();
+  });
+
+  // Mobile nav
+  $('#burger').addEventListener('click', () => { $('#burger').classList.toggle('is-open'); $('#mnav').classList.toggle('is-open'); });
+  $$('#mnav a').forEach((a) => a.addEventListener('click', () => { $('#burger').classList.remove('is-open'); $('#mnav').classList.remove('is-open'); }));
+
+  // Prototype panel
+  $('#protoToggle').addEventListener('click', () => $('#proto').classList.toggle('is-open'));
+  document.addEventListener('click', (e) => { if (!e.target.closest('#proto')) $('#proto').classList.remove('is-open'); });
+
+  // Nav shadow on scroll
+  const onScroll = () => $('#nav').classList.toggle('is-scrolled', scrollY > 20);
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+
+  // Reveal on scroll
+  const io = new IntersectionObserver((entries) => entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); } }), { threshold: .14, rootMargin: '0px 0px -40px 0px' });
+  $$('.reveal').forEach((el) => io.observe(el));
+
+  // Subtle hero parallax
+  const art = $('.hero__art');
+  if (art && matchMedia('(pointer:fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    addEventListener('mousemove', (e) => {
+      const x = (e.clientX / innerWidth - .5), y = (e.clientY / innerHeight - .5);
+      $$('.hero__frame--a, .hero__tag--2', art).forEach((el) => (el.style.translate = `${x * -18}px ${y * -14}px`));
+      $$('.hero__frame--b, .hero__tag--1', art).forEach((el) => (el.style.translate = `${x * 16}px ${y * 12}px`));
+    }, { passive: true });
+  }
+
+  // Store changes from admin (another tab) / simulated clock
+  addEventListener('store:change', (e) => { if (e.detail && e.detail.external) renderAll(); });
+  addEventListener('sim:change', renderAll);
+
+  // Live tick
+  let lastOpen = openDate();
+  setInterval(() => {
+    renderStatus(); renderRolls(); renderProtoClock();
+    if (openLayer && openLayer.id === 'dateModal') renderCalInfo();
+    const od = openDate();
+    if (od !== lastOpen) { lastOpen = od; renderAll(); if (!od) toast('Ordering has closed for today. See you at 6am!', { warn: true }); else toast(`Ordering is now open for ${fmtDate(od)}!`); }
+  }, 1000);
+
+  // Boot
+  renderAll();
+  addEventListener('load', () => setTimeout(() => document.documentElement.classList.add('is-loaded'), 600));
+  setTimeout(() => document.documentElement.classList.add('is-loaded'), 1600);
+  requestAnimationFrame(() => $$('.hero .reveal').forEach((el, i) => setTimeout(() => el.classList.add('is-in'), 700 + i * 90)));
+})();
