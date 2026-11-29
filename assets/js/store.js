@@ -13,7 +13,10 @@
   /* ---------------- Seed data (from the agreed launch menu) --------------- */
   const SEED_CATEGORIES = [
     { id: 'breakfast', name: 'Breakfast', schedule: 'regular' },
-    { id: 'cinnamon', name: 'Signature Cinnamon Rolls', schedule: 'weekly' },
+    // Weekly categories also carry the website wording for the weekly special (editable in Admin → Categories):
+    // short = plural name used in sentences, one = singular, blurb = feature-section description, feature = item whose photo is featured.
+    { id: 'cinnamon', name: 'Signature Cinnamon Rolls', schedule: 'weekly',
+      short: 'Cinnamon Rolls', one: 'Cinnamon Roll', blurb: 'Hand-rolled, slow-proved and always worth the wait.', feature: 'roll-biscoff' },
     { id: 'juices', name: 'Fresh Juices', schedule: 'regular' },
     { id: 'coffee', name: 'Coffee', schedule: 'regular' },
     { id: 'milkshakes', name: 'Milkshakes', schedule: 'regular' },
@@ -29,8 +32,9 @@
       desc: 'Tender seasoned beef, caramelised onions and melted cheese.' },
     { id: 'tuna-sandwich', cat: 'breakfast', name: 'Tuna Sandwich', price: 70, img: '1539252554453-80ab65ce3586',
       desc: 'Creamy tuna, sweetcorn and cucumber with a squeeze of lemon.' },
+    // sale = special offer: { price, label?, from?, until? } (dates are production dates, YYYY-MM-DD, both optional)
     { id: 'pancakes', cat: 'breakfast', name: 'Classic Pancakes', price: 65, img: '1567620905732-2d1ec7ab7445',
-      desc: 'A fluffy stack with butter, berries and a generous pour of syrup.', tag: 'Fan favourite' },
+      desc: 'A fluffy stack with butter, berries and a generous pour of syrup.', tag: 'Fan favourite', sale: { price: 52, label: 'Launch offer' } },
     { id: 'waffles', cat: 'breakfast', name: 'Classic Waffles', price: 70, img: '1459789034005-ba29c5783491',
       desc: 'Golden, crisp-edged waffles with cream and seasonal fruit.' },
     // Cinnamon rolls
@@ -58,9 +62,23 @@
       desc: 'Whipped, velvety coffee cloud over cold milk.', tag: 'New' },
     // Milkshakes
     { id: 'vanilla-shake', cat: 'milkshakes', name: 'Vanilla Milkshake', price: 55, img: '1568901839119-631418a3910d',
-      desc: 'Thick, creamy vanilla bean shake with whipped cream.' },
+      desc: 'Thick, creamy vanilla bean shake with whipped cream.', sale: { price: 45, label: '' } },
     { id: 'choc-shake', cat: 'milkshakes', name: 'Chocolate Milkshake', price: 60, img: '1553787499-6f9133860278',
       desc: 'Rich chocolate blended thick and topped with chocolate drizzle.' },
+  ];
+
+  /* Monthly subscription plans: fixed items delivered on set weekdays (0 = Sunday) for a whole month,
+     priced per delivery at the items' regular price minus discountPct. */
+  const SEED_PLANS = [
+    { id: 'plan-weekday', name: 'Weekday Breakfast', active: true, discountPct: 10, days: [1, 2, 3, 4, 5],
+      desc: 'Start every workday right: a full breakfast combo and a fresh orange juice at your door.',
+      items: [{ id: 'combo', qty: 1 }, { id: 'orange', qty: 1 }] },
+    { id: 'plan-coffee', name: 'Morning Coffee Club', active: true, discountPct: 15, days: [1, 2, 3, 4, 5, 6],
+      desc: 'Your iced coffee, made fresh and delivered every morning except Sunday.',
+      items: [{ id: 'iced-coffee', qty: 1 }] },
+    { id: 'plan-rolls', name: 'Cinnamon Roll Saturdays', active: true, discountPct: 10, days: [6],
+      desc: 'Four signature rolls every Saturday, so you never miss a batch.',
+      items: [{ id: 'roll-classic', qty: 2 }, { id: 'roll-biscoff', qty: 2 }] },
   ];
 
   const SEED_SETTINGS = {
@@ -78,6 +96,9 @@
       { id: 'spintex', name: 'Spintex / Tema', fee: 40 },
     ],
     contact: { phone: '', whatsapp: '', instagram: '', tiktok: '' },
+    launchLabel: 'January 2027', // shown on the website as "Opening …"
+    badgeText: 'Fresh every morning · Made with love', // spinning hero badge, after "Maison Sucré ·"
+    reviewsNeedApproval: true, // new reviews wait in Admin → Reviews until approved
   };
 
   /* ---------------- Date helpers (Ghana time = GMT = UTC) ----------------- */
@@ -95,6 +116,7 @@
     return `${day} ${d.getUTCDate()} ${mon}`;
   };
   const fmtHour = (h) => `${((h + 11) % 12) + 1}:00${h < 12 ? 'am' : 'pm'}`;
+  const fmtHourShort = (h) => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`;
   const fmtTime = (d) => {
     const h = d.getUTCHours(), m = d.getUTCMinutes();
     return `${((h + 11) % 12) + 1}:${pad(m)}${h < 12 ? 'am' : 'pm'}`;
@@ -175,6 +197,38 @@
       { seedH: 74, name: 'Jojo Ampofo', contact: 'jojo.a@example.com', at: new Date(t - 74 * 36e5).toISOString() },
     ];
   }
+  function seedReviews() {
+    const t = now().getTime();
+    const r = (seedH, name, rating, text, orderNumber, status = 'approved') =>
+      ({ id: 'r' + seedH, seedH, name, rating, text, orderNumber, verified: !!orderNumber, status, at: new Date(t - seedH * 36e5).toISOString() });
+    return [
+      r(5, 'Kofi Mensah', 4, 'Pancakes were lovely and still warm. The iced coffee could be a little stronger for me, but I’ll definitely order again.', '', 'pending'),
+      r(20, 'Abena Sarpong', 5, 'The Biscoff cinnamon rolls are unreal. Soft, gooey and the perfect birthday surprise. Worth the Friday reminder!', 'MS-1041'),
+      r(46, 'Selorm Agbeko', 5, 'Ordered pancakes and orange juice for Saturday morning. Arrived right on time and tasted homemade. Lovely packaging too.', 'MS-1040'),
+      r(70, 'Akosua Darko', 4, 'Waffles were crisp and the vanilla milkshake was thick and creamy. Would love more fruit options on the menu.', ''),
+      r(140, 'Kojo Asamoah', 5, 'The tuna sandwiches were fresh and generous. Pre-ordering the night before is so easy.', ''),
+      r(260, 'Ama Owusu', 5, 'Best breakfast combo in Accra, hands down. The fresh juice makes it.', ''),
+    ];
+  }
+  /** Sample subscriptions for the current month (dates and totals are filled in by rebase()). */
+  function seedSubscriptions() {
+    const mk = (n, planId, name, phone, zone, address, note, method, minsAgo, status = 'Active') => {
+      const plan = SEED_PLANS.find((p) => p.id === planId), z = SEED_SETTINGS.zones.find((x) => x.id === zone);
+      return {
+        id: 's' + n, number: 'SUB-' + n, planId, planName: plan.name, seedMonth: 0, seedMins: minsAgo,
+        items: plan.items.map((x) => { const i = SEED_ITEMS.find((y) => y.id === x.id); return { id: x.id, name: i.name, price: i.price, qty: x.qty }; }),
+        discountPct: plan.discountPct, days: plan.days.slice(), month: '', dates: [],
+        customer: { name, phone, zone: z.name, address }, zoneFee: z.fee, note,
+        payment: { method, status: 'Paid' }, status, createdAt: '',
+      };
+    };
+    return [
+      mk(2003, 'plan-weekday', 'Ama Mensah', '020 000 0001', 'east-legon', 'Lagos Ave, House 14', 'Juice without ice please', 'MTN MoMo', 9000),
+      mk(2002, 'plan-coffee', 'Kwesi Appiah', '020 000 0013', 'legon', 'Akuafo Hall, Room 21', '', 'Card', 12000),
+      mk(2001, 'plan-rolls', 'Efua Asante', '020 000 0003', 'airport', 'Airport Residential, 5th St', 'Leave with security if I’m out', 'Telecel Cash', 20000),
+      mk(2000, 'plan-weekday', 'Yaw Owusu', '020 000 0004', 'madina', 'Zongo Junction, near Total', '', 'MTN MoMo', 30000, 'Cancelled'),
+    ];
+  }
   function fresh() {
     return {
       categories: JSON.parse(JSON.stringify(SEED_CATEGORIES)),
@@ -183,7 +237,11 @@
       soldOut: {},     // { 'YYYY-MM-DD': [itemId, ...] }
       orders: seedOrders(),
       signups: seedSignups(),
+      reviews: seedReviews(),
+      plans: JSON.parse(JSON.stringify(SEED_PLANS)),
+      subscriptions: seedSubscriptions(),
       nextOrder: 1049,
+      nextSub: 2004,
     };
   }
   /** Sample orders/sign-ups are stored relative to "now", so they always look current (also under the preview clock). */
@@ -195,10 +253,29 @@
       o.createdAt = new Date(t.getTime() - o.seedMins * 6e4).toISOString();
     });
     state.signups.forEach((s) => { if (typeof s.seedH === 'number') s.at = new Date(t.getTime() - s.seedH * 36e5).toISOString(); });
+    state.reviews.forEach((r) => { if (typeof r.seedH === 'number') r.at = new Date(t.getTime() - r.seedH * 36e5).toISOString(); });
+    state.subscriptions.forEach((s) => {
+      if (typeof s.seedMonth !== 'number') return;
+      s.month = ymd(today).slice(0, 7);
+      s.dates = deliveryDates(s, s.month);
+      s.createdAt = new Date(t.getTime() - s.seedMins * 6e4).toISOString();
+      Object.assign(s, subTotals(s, s.dates.length));
+    });
   }
   function load() {
     try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
     if (!state || !state.items) { state = fresh(); save(); }
+    // Fill in settings added after this browser first saved its data
+    state.settings = { ...JSON.parse(JSON.stringify(SEED_SETTINGS)), ...state.settings };
+    if (!Array.isArray(state.reviews)) state.reviews = seedReviews();
+    if (!Array.isArray(state.plans)) state.plans = JSON.parse(JSON.stringify(SEED_PLANS));
+    if (!Array.isArray(state.subscriptions)) { state.subscriptions = seedSubscriptions(); state.nextSub = 2004; }
+    const fillFromSeed = (list, seeds) => list.forEach((x) => {
+      const seed = seeds.find((y) => y.id === x.id);
+      if (seed) Object.keys(seed).forEach((k) => { if (x[k] === undefined) x[k] = JSON.parse(JSON.stringify(seed[k])); });
+    });
+    fillFromSeed(state.categories, SEED_CATEGORIES);
+    fillFromSeed(state.items, SEED_ITEMS);
     rebase();
     return state;
   }
@@ -249,6 +326,81 @@
     if (!c || c.schedule !== 'weekly') return true;
     return fromYmd(dateStr).getUTCDay() === (S().weeklyOrderDay + 1) % 7;
   }
+  /** Rough singular for names with no "one item" set: "Rolls" → "Roll", "Pastries" → "Pastry". */
+  const singular = (s) => s.replace(/(\w+)$/, (w) => (/ies$/i.test(w) ? w.slice(0, -3) + 'y' : /(ch|sh|x|ss)es$/i.test(w) ? w.slice(0, -2) : /[^s]s$/i.test(w) ? w.slice(0, -1) : w));
+  /** The weekly special (first weekly category with items): its wording and photos for the website. */
+  function weeklyInfo() {
+    const c = state.categories.find((x) => x.schedule === 'weekly' && state.items.some((i) => i.cat === x.id));
+    if (!c) return null;
+    const items = state.items.filter((i) => i.cat === c.id);
+    const many = (c.short || '').trim() || c.name.replace(/^signature\s+/i, '').trim() || c.name;
+    const one = (c.one || '').trim() || singular(many);
+    const feature = items.find((i) => i.id === c.feature) || items.find((i) => i.tag) || items[0];
+    const heroItem = items.find((i) => i !== feature) || feature;
+    return { cat: c, items, many, one, blurb: (c.blurb || '').trim(), feature, heroItem };
+  }
+  /* ---------------- Special offers ----------------- */
+  /** Is the item's offer price valid for this production date? (no date = the next production day) */
+  function onSale(it, dateStr) {
+    const s = it && it.sale;
+    if (!s || !(Number(s.price) > 0) || Number(s.price) >= it.price) return false;
+    const d = dateStr || ymd(addDays(startOfDay(now()), 1));
+    if (s.from && d < s.from) return false;
+    if (s.until && d > s.until) return false;
+    return true;
+  }
+  const priceOf = (it, dateStr) => (onSale(it, dateStr) ? Number(it.sale.price) : it.price);
+
+  /* ---------------- Monthly subscriptions ----------------- */
+  const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first
+  /** "Mon–Fri", "Saturdays", "Mon, Wed, Fri", "Every day" */
+  function fmtDays(days) {
+    const idx = WEEK_ORDER.filter((d) => days.includes(d));
+    if (!idx.length) return 'No days set';
+    if (idx.length === 7) return 'Every day';
+    if (idx.length === 1) return DAYS[idx[0]] + 's';
+    const pos = idx.map((d) => WEEK_ORDER.indexOf(d));
+    const contiguous = pos.every((p, i) => i === 0 || p === pos[i - 1] + 1);
+    return contiguous && idx.length >= 3 ? `${DAYS[idx[0]].slice(0, 3)}–${DAYS[idx[idx.length - 1]].slice(0, 3)}` : idx.map((d) => DAYS[d].slice(0, 3)).join(', ');
+  }
+  const monthLabel = (month) => { const [y, m] = month.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+  /** A plan's items with current names and regular prices. */
+  const planItems = (plan) => plan.items.map((x) => { const it = state.items.find((i) => i.id === x.id); return it ? { id: x.id, name: it.name, price: it.price, qty: x.qty } : null; }).filter(Boolean);
+  const itemsBase = (items) => items.reduce((s, x) => s + x.price * x.qty, 0);
+  const planPrice = (items, pct) => Math.round(itemsBase(items) * (1 - (pct || 0) / 100));
+  /** Delivery dates in a month (YYYY-MM) for a plan or subscription: its weekdays, minus closed dates
+      and dates its items can't be made (e.g. weekly items outside their day), from `from` onwards. */
+  function deliveryDates(p, month, from) {
+    const [y, m] = month.split('-').map(Number);
+    const out = [];
+    for (let d = new Date(Date.UTC(y, m - 1, 1)); d.getUTCMonth() === m - 1; d = addDays(d, 1)) {
+      const k = ymd(d);
+      if ((from && k < from) || !p.days.includes(d.getUTCDay()) || isBlocked(k)) continue;
+      const allowed = p.items.every((x) => { const it = state.items.find((i) => i.id === x.id); return !it || categoryAllowedOn(it.cat, k); });
+      if (allowed) out.push(k);
+    }
+    return out;
+  }
+  function subTotals(s, n) {
+    const regular = itemsBase(s.items), per = planPrice(s.items, s.discountPct);
+    return { regularPerDelivery: regular, perDelivery: per, deliveryFee: s.zoneFee || 0, deliveries: n, total: n * (per + (s.zoneFee || 0)) };
+  }
+  /** The earliest production date that can still be ordered. */
+  const firstOrderableDate = () => openProductionDate() || (nextOpening() || {}).productionDate || null;
+  /** Months a plan can be bought for: the rest of this month (if deliveries remain) and next month. */
+  function subMonthOptions(plan) {
+    const first = firstOrderableDate();
+    if (!first || S().paused) return [];
+    const p = { days: plan.days, items: plan.items };
+    const m0 = first.slice(0, 7);
+    const [y, m] = m0.split('-').map(Number);
+    const m1 = `${m === 12 ? y + 1 : y}-${pad(m === 12 ? 1 : m + 1)}`;
+    return [{ month: m0, dates: deliveryDates(p, m0, first) }, { month: m1, dates: deliveryDates(p, m1) }]
+      .filter((o) => o.dates.length).map((o) => ({ ...o, label: monthLabel(o.month) }));
+  }
+  /** Active subscriptions with a delivery on this date. */
+  const subsFor = (dateStr) => state.subscriptions.filter((s) => s.status === 'Active' && s.dates.includes(dateStr));
+
   const isSoldOut = (itemId, dateStr) => !!(dateStr && (state.soldOut[dateStr] || []).includes(itemId));
   /** Status of a calendar day for the booking calendar. */
   function dayStatus(dateStr, t = now()) {
@@ -289,6 +441,35 @@
     save();
     return order;
   }
+  function placeSubscription({ planId, month, customer, zoneId, note, paymentMethod }) {
+    const plan = state.plans.find((p) => p.id === planId);
+    const opt = plan && subMonthOptions(plan).find((o) => o.month === month);
+    if (!opt) return null;
+    const zone = S().zones.find((z) => z.id === zoneId);
+    const n = state.nextSub++;
+    const s = {
+      id: 's' + n, number: 'SUB-' + n, planId, planName: plan.name, items: planItems(plan), discountPct: plan.discountPct,
+      days: plan.days.slice(), month, dates: opt.dates, customer: { ...customer, zone: zone ? zone.name : '' }, zoneFee: zone ? zone.fee : 0,
+      note, payment: { method: paymentMethod, status: 'Paid' }, status: 'Active', createdAt: now().toISOString(),
+    };
+    Object.assign(s, subTotals(s, s.dates.length));
+    state.subscriptions.unshift(s);
+    save();
+    return s;
+  }
+  /** New customer review. A matching order number marks it "verified"; it waits for approval if the setting is on. */
+  function addReview({ name, rating, text, orderNumber }) {
+    const digits = String(orderNumber || '').replace(/\D/g, '');
+    const num = digits ? 'MS-' + digits : '';
+    const verified = !!num && state.orders.some((o) => o.number === num);
+    const review = {
+      id: 'r' + Date.now(), name, rating, text, orderNumber: verified ? num : '', verified,
+      status: S().reviewsNeedApproval ? 'pending' : 'approved', at: now().toISOString(),
+    };
+    state.reviews.unshift(review);
+    save();
+    return review;
+  }
   function addSignup(name, contact) {
     state.signups.unshift({ name, contact, at: now().toISOString() });
     save();
@@ -299,14 +480,16 @@
     load, save, reset, IMG,
     imgOf: (it, w = 640) => (it && it.img ? (it.img.startsWith('http') ? it.img : IMG(it.img, w)) : ''),
     // dates
-    ymd, fromYmd, addDays, startOfDay, fmtDate, fmtHour, fmtTime, money, DAYS, MONTHS,
+    ymd, fromYmd, addDays, startOfDay, fmtDate, fmtHour, fmtHourShort, fmtTime, money, DAYS, MONTHS,
     // time
     now, getSim, setSim, applyPreset, SIM_PRESETS,
     // rules
     windowOpenNow, openProductionDate, nextOpening, closesAt, categoryAllowedOn, isSoldOut,
-    dayStatus, nextWeeklyWindow, isBlocked, cat,
+    dayStatus, nextWeeklyWindow, isBlocked, cat, weeklyInfo, singular,
+    // offers & subscriptions
+    onSale, priceOf, fmtDays, monthLabel, planItems, itemsBase, planPrice, deliveryDates, subTotals, subMonthOptions, subsFor, firstOrderableDate,
     // mutations
-    placeOrder, addSignup,
+    placeOrder, addSignup, addReview, placeSubscription,
   };
   load();
 })();

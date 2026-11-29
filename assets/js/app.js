@@ -5,7 +5,7 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const { fmtDate, fmtHour, fmtTime, money } = MS;
+  const { fmtDate, fmtHour, fmtHourShort, fmtTime, money } = MS;
   const ICON = {
     plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
     minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
@@ -25,9 +25,15 @@
   try { cart = { ...cart, ...JSON.parse(localStorage.getItem(CART_KEY) || '{}') }; } catch {}
   const saveCart = () => { try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch {} };
   const item = (id) => MS.state.items.find((i) => i.id === id);
-  const cartLines = () => Object.entries(cart.lines).map(([id, qty]) => ({ it: item(id), qty })).filter((l) => l.it && l.qty > 0);
+  // Each line carries the price for the cart's date (offer price when one applies) and the regular price
+  const cartLines = () => Object.entries(cart.lines).map(([id, qty]) => ({ it: item(id), qty })).filter((l) => l.it && l.qty > 0)
+    .map((l) => ({ ...l, price: MS.priceOf(l.it, cart.date), regular: l.it.price }));
   const cartCount = () => cartLines().reduce((s, l) => s + l.qty, 0);
-  const cartSubtotal = () => cartLines().reduce((s, l) => s + l.qty * l.it.price, 0);
+  const cartSubtotal = () => cartLines().reduce((s, l) => s + l.qty * l.price, 0);
+  const cartSavings = () => cartLines().reduce((s, l) => s + l.qty * (l.regular - l.price), 0);
+  /** Price shown next to an item: crossed-out regular price beside the offer price when one applies. */
+  const priceHTML = (it, date) => (MS.onSale(it, date) ? `<s class="was">${money(it.price)}</s> <span class="now">${money(MS.priceOf(it, date))}</span>` : money(it.price));
+  const pctOff = (it) => Math.round((1 - Number(it.sale.price) / it.price) * 100);
 
   let activeCat = 'all';
   let pendingAdd = null;   // item id waiting for a date to be chosen
@@ -37,6 +43,8 @@
   /* ---------------- Context helpers ---------------- */
   const openDate = () => MS.openProductionDate();
   const ctxDate = () => cart.date || openDate();
+  const priceDate = () => cart.date || openDate() || MS.firstOrderableDate(); // date used to decide offer prices on the menu
+  const offerItems = () => MS.state.items.filter((it) => MS.onSale(it, priceDate()));
   function validateCartDate() {
     if (cart.date && cart.date !== openDate()) {
       const was = cart.date;
@@ -45,6 +53,96 @@
       return false;
     }
     return true;
+  }
+
+  /* ---------------- Weekly menu (cinnamon rolls) helpers ---------------- */
+  // Weekly categories that actually have items; the first one is "the" weekly special.
+  const weeklyCats = () => MS.state.categories.filter((c) => c.schedule === 'weekly' && MS.state.items.some((i) => i.cat === c.id));
+  const weeklyItems = () => { const ids = weeklyCats().map((c) => c.id); return MS.state.items.filter((i) => ids.includes(i.cat)); };
+  const isWeeklyDate = (d) => !!d && weeklyCats().length > 0 && MS.fromYmd(d).getUTCDay() === (MS.state.settings.weeklyOrderDay + 1) % 7;
+  // Website wording for the weekly special, set in Admin → Categories (short name, one item, description).
+  const sentenceCase = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  function weeklyWords() {
+    const w = MS.weeklyInfo();
+    const many = w ? w.many : 'Weekly specials', one = w ? w.one : 'Weekly special';
+    return { many, one, manyLc: many.toLowerCase(), oneLc: one.toLowerCase(), manySc: sentenceCase(many), oneSc: sentenceCase(one), blurb: w ? w.blurb : '' };
+  }
+  // Weekly items whose names don't say what they are ("Biscoff") get the special's name added ("Biscoff Cinnamon Rolls").
+  function itemLabel(it) {
+    const c = MS.cat(it.cat);
+    if (!c || c.schedule !== 'weekly') return it.name;
+    const stem = (w) => w.toLowerCase().replace(/s$/, '');
+    const many = weeklyWords().many;
+    return it.name.split(/\s+/).some((w) => many.split(/\s+/).map(stem).includes(stem(w))) ? it.name : `${it.name} ${many}`;
+  }
+  // Photos of the weekly special follow its items: the hero's small photo and the feature-section photo.
+  function renderWeeklyPhotos() {
+    const w = MS.weeklyInfo(); if (!w) return;
+    const set = (img, it, width) => { if (!img || !it) return; const src = MS.imgOf(it, width); if (img.getAttribute('src') !== src) img.src = src; };
+    set($('#heroWeeklyImg'), w.heroItem, 500);
+    set($('#rollsImg'), w.feature, 1000);
+    const alt = `${itemLabel(w.feature)}, freshly baked`;
+    if ($('#rollsImg') && $('#rollsImg').alt !== alt) $('#rollsImg').alt = alt;
+  }
+
+  /* ---------------- Marquee (built from the menu) ---------------- */
+  function renderMarquee() {
+    const track = $('#marqueeTrack'); if (!track) return;
+    const label = (it) => itemLabel(it);
+    const groups = MS.state.categories.map((c) => ({ c, items: MS.state.items.filter((i) => i.cat === c.id) })).filter((g) => g.items.length);
+    const labels = [];
+    const rounds = Math.max(0, ...groups.map((g) => g.items.length));
+    for (let r = 0; r < rounds; r++) groups.forEach((g) => { if (g.items[r]) labels.push(label(g.items[r])); }); // mix categories
+    while (labels.length && labels.length < 8) labels.push(...labels.slice(0, 8 - labels.length)); // keep the strip full
+    const half = labels.map((l) => `<span>${esc(l)}</span><i>✦</i>`).join('');
+    const html = half + half; // two copies for a seamless loop
+    if (track.innerHTML !== html) { track.innerHTML = html; track.style.animationDuration = `${Math.max(38, labels.length * 4.75)}s`; }
+    $('.marquee').hidden = !labels.length;
+  }
+
+  /* ---------------- Settings-driven copy ---------------- */
+  // Elements marked data-s="key" get their text from settings/menu; data-s-bar timelines follow the window hours;
+  // data-weekly elements hide when there is no weekly menu.
+  const NUM_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+  const listJoin = (arr, last) => (arr.length < 2 ? arr.join('') : `${arr.slice(0, -1).join(', ')} ${last} ${arr[arr.length - 1]}`);
+  function renderCopy() {
+    const S = MS.state.settings, D = MS.DAYS;
+    const orderDay = D[S.weeklyOrderDay], weeklyDay = D[(S.weeklyOrderDay + 1) % 7];
+    const wNames = weeklyItems().map((i) => i.name), n = wNames.length;
+    const regular = MS.state.categories.filter((c) => c.schedule !== 'weekly' && MS.state.items.some((i) => i.cat === c.id)).map((c) => c.name);
+    const open = fmtHourShort(S.openHour), close = fmtHourShort(S.closeHour);
+    const W = weeklyWords();
+    const copy = {
+      'weekly-short': W.many, 'weekly-short-lc': W.manyLc, 'weekly-short-sc': W.manySc,
+      'weekly-one': W.one, 'weekly-one-lc': W.oneLc, 'weekly-one-sc': W.oneSc,
+      'weekly-blurb': W.blurb,
+      year: String(MS.now().getUTCFullYear()),
+      window: `${open}–${close}`,
+      'window-to': `${open} to ${close}`,
+      'window-long': `${fmtHour(S.openHour)} and ${fmtHour(S.closeHour)}`,
+      close,
+      'order-day': orderDay, 'order-days': orderDay + 's',
+      'weekly-day': weeklyDay, 'weekly-days': weeklyDay + 's',
+      'weekly-name': weeklyCats()[0]?.name || '',
+      'weekly-list': listJoin(wNames, '&'),
+      'weekly-flavours': `${NUM_WORDS[n] || n} flavour${n === 1 ? '' : 's'}: ${listJoin(wNames, 'and')}`,
+      'regular-cats': listJoin(regular, '&'),
+      launch: S.launchLabel ? `Opening ${S.launchLabel}` : 'Opening soon',
+    };
+    $$('[data-s]').forEach((el) => { const v = copy[el.dataset.s]; if (v != null && el.textContent !== v) el.textContent = v; });
+    $$('[data-s="weekly-blurb"]').forEach((el) => { el.hidden = !W.blurb; });
+    renderWeeklyPhotos();
+    // Spinning hero badge: "Maison Sucré · <badge text> · ", stretched to fit the circle (textLength in the HTML)
+    const badge = $('#heroBadgeText');
+    const badgeText = `MAISON SUCRÉ · ${(S.badgeText || '').trim() ? S.badgeText.trim() + ' · ' : ''}`.toUpperCase();
+    if (badge && badge.textContent !== badgeText) badge.textContent = badgeText;
+    const left = (S.openHour / 24) * 100, width = (Math.max(0, S.closeHour - S.openHour) / 24) * 100;
+    $$('[data-s-bar]').forEach((el) => { el.style.left = left + '%'; el.style.width = width + '%'; });
+    const hasWeekly = n > 0;
+    $$('[data-weekly]').forEach((el) => { el.hidden = !hasWeekly; });
+    const meta = $('meta[name="description"]');
+    if (meta) meta.content = `Pre-order fresh breakfast, juices, coffee, milkshakes${hasWeekly ? ` and our ${weeklyDay}-only signature ${W.manyLc}` : ''}. Order by ${close}, delivered the next day.`;
+    renderMarquee();
   }
 
   /* ---------------- Status bar ---------------- */
@@ -60,8 +158,8 @@
     if (od) {
       bar.classList.remove('is-closed');
       const left = MS.closesAt() - MS.now();
-      const rolls = MS.categoryAllowedOn('cinnamon', od);
-      txt.innerHTML = `${rolls ? 'Cinnamon Roll Friday! ' : ''}Pre-orders open for <strong>${fmtDate(od)}</strong> · closes in <strong>${hms(left)}</strong>`;
+      const rolls = isWeeklyDate(od);
+      txt.innerHTML = `${rolls ? `${esc(weeklyWords().one)} ${MS.DAYS[S.weeklyOrderDay]}! ` : ''}Pre-orders open for <strong>${fmtDate(od)}</strong> · closes in <strong>${hms(left)}</strong>`;
     } else {
       bar.classList.add('is-closed');
       if (S.paused) { txt.innerHTML = 'Online ordering is paused right now. Please check back soon.'; return; }
@@ -76,7 +174,10 @@
   function renderChips() {
     const cats = MS.state.categories;
     const counts = Object.fromEntries(cats.map((c) => [c.id, MS.state.items.filter((i) => i.cat === c.id).length]));
+    const offers = offerItems().length;
+    if (activeCat === 'offers' && !offers) activeCat = 'all';
     $('#chips').innerHTML = [`<button class="chip ${activeCat === 'all' ? 'is-active' : ''}" data-cat="all" role="tab">All <small>${MS.state.items.length}</small></button>`]
+      .concat(offers ? [`<button class="chip chip--offer ${activeCat === 'offers' ? 'is-active' : ''}" data-cat="offers" role="tab">Special offers <small>${offers}</small></button>`] : [])
       .concat(cats.map((c) => `<button class="chip ${activeCat === c.id ? 'is-active' : ''}" data-cat="${c.id}" role="tab">${esc(c.name)} <small>${counts[c.id]}</small></button>`))
       .join('');
   }
@@ -113,7 +214,9 @@
     const st = itemState(it);
     const qty = cart.lines[it.id] || 0;
     const isRoll = MS.cat(it.cat)?.schedule === 'weekly';
+    const sale = MS.onSale(it, priceDate());
     const tag = st.kind === 'locked' ? `<span class="card__tag card__tag--rolls">${MS.DAYS[MS.state.settings.weeklyOrderDay].slice(0, 3)} only</span>`
+      : sale ? `<span class="card__tag card__tag--offer">${esc(it.sale.label || 'Special offer')} · −${pctOff(it)}%</span>`
       : it.tag ? `<span class="card__tag ${isRoll ? 'card__tag--rolls' : ''}">${esc(it.tag)}</span>` : '';
     let foot;
     if (st.ok && qty) foot = `<div class="stepper" aria-label="Quantity"><button data-dec="${it.id}" aria-label="Remove one">${ICON.minus}</button><span>${qty}</span><button data-inc="${it.id}" aria-label="Add one">${ICON.plus}</button></div>`;
@@ -123,16 +226,23 @@
     return `<article class="card ${st.kind === 'soldout' ? 'is-soldout' : ''} ${st.kind === 'locked' ? 'is-locked' : ''}" style="animation-delay:${Math.min(i, 8) * 45}ms" data-id="${it.id}">
       <div class="card__media"><img src="${src}" alt="${esc(it.name)}" loading="lazy" onload="this.classList.add('is-ready')" onerror="this.remove()" />${tag}</div>
       <div class="card__body">
-        <div class="card__row"><h4 class="card__name">${esc(it.name)}</h4><span class="card__price">${money(it.price)}</span></div>
+        <div class="card__row"><h4 class="card__name">${esc(it.name)}</h4><span class="card__price">${priceHTML(it, priceDate())}</span></div>
         <p class="card__desc">${esc(it.desc)}</p>
         <div class="card__foot">${foot}</div>
       </div></article>`;
   }
   function renderMenu() {
     const grid = $('#menuGrid');
-    const cats = MS.state.categories.filter((c) => activeCat === 'all' || c.id === activeCat);
     let html = '', i = 0;
     const S = MS.state.settings;
+    if (activeCat === 'offers') {
+      const list = offerItems();
+      html += `<div class="cat-head"><h3>Special offers</h3><p>Discounted prices for ${fmtDate(priceDate(), { longMonth: true })}, while the offer lasts.</p></div>`;
+      list.forEach((it) => { html += cardHTML(it, i++); });
+      grid.innerHTML = html;
+      return;
+    }
+    const cats = MS.state.categories.filter((c) => activeCat === 'all' || c.id === activeCat);
     cats.forEach((c) => {
       const items = MS.state.items.filter((it) => it.cat === c.id);
       if (!items.length) return;
@@ -214,7 +324,7 @@
     body.innerHTML = lines.map(({ it, qty }) => `
       <div class="line">
         <img src="${MS.imgOf(it, 160)}" alt="" />
-        <div><div class="line__name">${esc(it.name)}</div><div class="line__price">${money(it.price)} each</div></div>
+        <div><div class="line__name">${esc(it.name)}</div><div class="line__price">${priceHTML(it, cart.date)} each</div></div>
         <div class="line__right">
           <div class="mini-stepper"><button data-dec="${it.id}" aria-label="Remove one">${ICON.minus}</button><span>${qty}</span><button data-inc="${it.id}" aria-label="Add one">${ICON.plus}</button></div>
           <button class="line__rm" data-rm="${it.id}">Remove</button>
@@ -228,6 +338,7 @@
     foot.innerHTML = `
       <div class="totals">
         <div><span>Subtotal</span><strong>${money(cartSubtotal())}</strong></div>
+        ${cartSavings() > 0 ? `<div class="saving"><span>Special offers</span><span>You save ${money(cartSavings())}</span></div>` : ''}
         <div class="muted"><span>Delivery</span><span>Calculated at checkout</span></div>
       </div>
       ${!cart.date ? `<button class="btn btn--primary btn--lg btn--block" data-action="pick-date">${ICON.cal} Choose delivery date</button>`
@@ -279,7 +390,7 @@
       const dt = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), d));
       const key = MS.ymd(dt);
       const st = MS.dayStatus(key);
-      const cls = ['cal__day', key === today ? 'is-today' : '', key === calPick ? 'is-sel' : '', dt.getUTCDay() === rollsDow && key > today ? 'is-rolls' : '', st.reason === 'blocked' ? 'is-blocked' : ''].join(' ');
+      const cls = ['cal__day', key === today ? 'is-today' : '', key === calPick ? 'is-sel' : '', weeklyCats().length && dt.getUTCDay() === rollsDow && key > today ? 'is-rolls' : '', st.reason === 'blocked' ? 'is-blocked' : ''].join(' ');
       cells += `<button class="${cls}" ${st.ok ? 'data-ok' : ''} data-day="${key}" title="${esc(st.label || (st.ok ? 'Open for ordering' : ''))}" ${st.reason === 'past' ? 'disabled' : ''}>${d}</button>`;
     }
     $('#cal').innerHTML = `
@@ -299,8 +410,8 @@
       if (!st.ok) { info.classList.add('cal__info--warn'); info.innerHTML = `<span class="ico">${ICON.lock}</span><span><b>${fmtDate(hoverKey)}</b>: ${esc(st.label || 'Not available')}</span>`; return; }
     }
     if (calPick) {
-      const rolls = MS.categoryAllowedOn('cinnamon', calPick);
-      info.innerHTML = `<span class="ico">${ICON.clock}</span><span>Ordering for <b>${fmtDate(calPick, { longMonth: true })}</b> closes <b>today at ${fmtHour(S.closeHour)}</b> (in ${hms(MS.closesAt() - MS.now())}).${rolls ? '<br/>★ It’s cinnamon roll day: signature rolls are available!' : ''}</span>`;
+      const rolls = isWeeklyDate(calPick);
+      info.innerHTML = `<span class="ico">${ICON.clock}</span><span>Ordering for <b>${fmtDate(calPick, { longMonth: true })}</b> closes <b>today at ${fmtHour(S.closeHour)}</b> (in ${hms(MS.closesAt() - MS.now())}).${rolls ? `<br/>★ It’s ${esc(weeklyWords().oneLc)} day: signature ${esc(weeklyWords().manyLc)} are available!` : ''}</span>`;
     } else if (!od) {
       info.classList.add('cal__info--warn');
       const nx = MS.nextOpening();
@@ -350,14 +461,16 @@
   }
   const zone = () => MS.state.settings.zones.find((z) => z.id === co.details.zone);
   function summaryHTML(withItems = true, order) {
-    const lines = order ? order.items.map((x) => ({ name: x.name, qty: x.qty, price: x.price })) : cartLines().map((l) => ({ name: l.it.name, qty: l.qty, price: l.it.price }));
+    const lines = order ? order.items.map((x) => ({ name: x.name, qty: x.qty, price: x.price, regular: x.regular || x.price })) : cartLines().map((l) => ({ name: l.it.name, qty: l.qty, price: l.price, regular: l.regular }));
     const sub = lines.reduce((s, l) => s + l.qty * l.price, 0);
+    const saved = lines.reduce((s, l) => s + l.qty * (l.regular - l.price), 0);
     const fee = order ? order.deliveryFee : zone() ? zone().fee : null;
     return `<div class="summary">
       ${withItems ? `<div class="summary__items">${lines.map((l) => `<div><span>${l.qty} × ${esc(l.name)}</span><span>${money(l.qty * l.price)}</span></div>`).join('')}</div>` : ''}
       <div class="summary__row"><span>Delivery date</span><strong>${fmtDate(order ? order.productionDate : cart.date, { longMonth: true })}</strong></div>
       ${(order ? order.note : cart.note) ? `<div class="summary__row"><span>Message</span><span style="text-align:right">“${esc(order ? order.note : cart.note)}”</span></div>` : ''}
       <div class="summary__row"><span>Subtotal</span><span>${money(sub)}</span></div>
+      ${saved > 0 ? `<div class="summary__row saving"><span>Special offers</span><span>You saved ${money(saved)}</span></div>` : ''}
       <div class="summary__row"><span>Delivery${zone() || order ? ` · ${esc(order ? order.customer.zone : zone().name)}` : ''}</span><span>${fee == null ? 'Select area' : money(fee)}</span></div>
       <div class="summary__row" style="font-size:1.1rem;padding-top:8px;border-top:1px dashed var(--line)"><span style="color:var(--cocoa);font-weight:800">Total</span><strong>${money(sub + (fee || 0))}</strong></div>
     </div>`;
@@ -433,7 +546,6 @@
         <p style="font-size:.92rem;margin-bottom:12px">We’ll make it fresh and deliver on <b>${fmtDate(o.productionDate, { longMonth: true })}</b>.</p>
         ${summaryHTML(true, o)}
         <button class="btn btn--primary btn--lg btn--block" data-action="finish">Back to Maison Sucré</button>
-        <a class="btn btn--ghost btn--block" href="admin.html" target="_blank" rel="noopener">See it in the admin dashboard ↗</a>
       </div>`;
     }
   }
@@ -481,7 +593,7 @@
     setTimeout(() => {
       const order = MS.placeOrder({
         productionDate: cart.date,
-        items: cartLines().map((l) => ({ id: l.it.id, name: l.it.name, price: l.it.price, qty: l.qty })),
+        items: cartLines().map((l) => ({ id: l.it.id, name: l.it.name, price: l.price, regular: l.regular, qty: l.qty })),
         note: cart.note,
         customer: { name: co.details.name, phone: co.details.phone, address: co.details.address + (co.details.landmark ? ` (${co.details.landmark})` : '') },
         zoneId: co.details.zone,
@@ -500,13 +612,272 @@
     const day = MS.DAYS[MS.state.settings.weeklyOrderDay];
     let target, note;
     if (!w) { target = MS.now(); note = 'Check back soon'; }
-    else if (w.isOpen) { target = w.close; note = `left to order for ${MS.DAYS[(MS.state.settings.weeklyOrderDay + 1) % 7]}. Rolls are open now!`; }
+    else if (w.isOpen) { target = w.close; note = `left to order for ${MS.DAYS[(MS.state.settings.weeklyOrderDay + 1) % 7]}. ${weeklyWords().manySc} are open now!`; }
     else { target = w.open; note = `until ${day} ordering opens (${fmtHour(MS.state.settings.openHour)})`; }
     let t = Math.max(0, Math.floor((target - MS.now()) / 1000));
     const vals = { d: Math.floor(t / 86400), h: Math.floor((t % 86400) / 3600), m: Math.floor((t % 3600) / 60), s: t % 60 };
     Object.entries(vals).forEach(([k, v]) => { const n = $(`[data-u="${k}"]`, el); const s = k === 'd' ? String(v) : String(v).padStart(2, '0'); if (n.textContent !== s) n.textContent = s; });
     $('#rollsNote').textContent = note;
-    $('#rollsCta').textContent = w && w.isOpen ? 'Order cinnamon rolls now' : 'See the cinnamon rolls';
+    const lc = weeklyWords().manyLc;
+    $('#rollsCta').textContent = w && w.isOpen ? `Order ${lc} now` : `See the ${lc}`;
+  }
+
+  /* ---------------- Monthly plans (subscriptions) ---------------- */
+  let sub = { planId: null, month: null, step: 'month', note: '', pay: 'momo', network: 'MTN', momo: '' };
+  const deliveriesTxt = (n) => `${n} deliver${n === 1 ? 'y' : 'ies'}`;
+  const activePlans = () => MS.state.plans.filter((p) => p.active && MS.planItems(p).length);
+  const subPlan = () => MS.state.plans.find((p) => p.id === sub.planId);
+  function renderPlans() {
+    const plans = activePlans();
+    $$('[data-plans]').forEach((el) => { el.hidden = !plans.length; });
+    $('#plansGrid').innerHTML = plans.map((p) => {
+      const items = MS.planItems(p), regular = MS.itemsBase(items), per = MS.planPrice(items, p.discountPct);
+      const opts = MS.subMonthOptions(p), show = opts[opts.length - 1]; // the fullest month on offer
+      const firstItem = MS.state.items.find((i) => i.id === items[0].id);
+      return `<article class="plan reveal is-in">
+        <div class="plan__media"><img src="${MS.imgOf(firstItem, 640)}" alt="" loading="lazy" onerror="this.remove()" />${p.discountPct ? `<span class="card__tag card__tag--offer">Save ${p.discountPct}%</span>` : ''}</div>
+        <div class="plan__body">
+          <p class="plan__days">${ICON.cal} ${MS.fmtDays(p.days)}</p>
+          <h3>${esc(p.name)}</h3>
+          <p class="plan__desc">${esc(p.desc)}</p>
+          <ul class="plan__items">${items.map((x) => `<li>${x.qty} × ${esc(x.name)}</li>`).join('')}</ul>
+          <div class="plan__price">${per < regular ? `<s class="was">${money(regular)}</s> ` : ''}<strong>${money(per)}</strong><small>per delivery</small></div>
+          <p class="plan__month">${show ? `${show.label}: ${deliveriesTxt(show.dates.length)} · ${money(show.dates.length * per)}` : MS.state.settings.paused ? 'Online ordering is paused right now' : 'Not available to book right now'}</p>
+          <button class="btn btn--primary btn--block" data-plan="${p.id}" ${opts.length ? '' : 'disabled'}>Subscribe</button>
+        </div>
+      </article>`;
+    }).join('');
+  }
+  function subQuote() {
+    const p = subPlan(); if (!p) return null;
+    const opt = MS.subMonthOptions(p).find((o) => o.month === sub.month);
+    const items = MS.planItems(p), regular = MS.itemsBase(items), per = MS.planPrice(items, p.discountPct);
+    const n = opt ? opt.dates.length : 0;
+    const zone = MS.state.settings.zones.find((z) => z.id === co.details.zone);
+    const fee = zone ? zone.fee : null;
+    return { p, opt, items, regular, per, n, zone, fee, food: n * per, saved: n * (regular - per), total: n * (per + (fee || 0)) };
+  }
+  function subSummaryHTML(q) {
+    return `<div class="summary">
+      <div class="summary__row"><span>Plan</span><strong>${esc(q.p.name)}</strong></div>
+      <div class="summary__row"><span>Deliveries</span><span>${q.n} in ${q.opt ? q.opt.label : ''} · ${MS.fmtDays(q.p.days)}</span></div>
+      <div class="summary__row"><span>Per delivery</span><span>${q.per < q.regular ? `<s class="was">${money(q.regular)}</s> ` : ''}${money(q.per)}</span></div>
+      <div class="summary__row"><span>Food (${q.n} × ${money(q.per)})</span><span>${money(q.food)}</span></div>
+      ${q.saved > 0 ? `<div class="summary__row saving"><span>Plan discount</span><span>You save ${money(q.saved)}</span></div>` : ''}
+      <div class="summary__row"><span>Delivery${q.zone ? ` · ${esc(q.zone.name)}` : ''}</span><span>${q.fee == null ? 'Select area' : `${q.n} × ${money(q.fee)} = ${money(q.n * q.fee)}`}</span></div>
+      <div class="summary__row" style="font-size:1.1rem;padding-top:8px;border-top:1px dashed var(--line)"><span style="color:var(--cocoa);font-weight:800">Total for the month</span><strong>${money(q.total)}</strong></div>
+    </div>`;
+  }
+  function openSub(planId) {
+    const p = MS.state.plans.find((x) => x.id === planId); if (!p) return;
+    const opts = MS.subMonthOptions(p);
+    if (!opts.length) return toast('This plan can’t be booked right now.', { warn: true });
+    sub = { ...sub, planId, month: opts[opts.length - 1].month, step: 'month', note: '' };
+    renderSub(); showLayer($('#subModal'));
+  }
+  function renderSub() {
+    const q = subQuote(); if (!q) return;
+    const body = $('#subBody'), S = MS.state.settings;
+    const step = (n) => `<p class="eyebrow">Monthly plan · Step ${n} of 3</p>`;
+    if (sub.step === 'month') {
+      const opts = MS.subMonthOptions(q.p);
+      body.innerHTML = `<div class="co-step">${step(1)}
+        <h3 id="subTitle">${esc(q.p.name)}</h3>
+        <p class="modal__sub">${q.items.map((x) => `${x.qty} × ${esc(x.name)}`).join(', ')} · delivered ${MS.fmtDays(q.p.days)}</p>
+        <div class="month-opts" role="radiogroup" aria-label="Choose your month">
+          ${opts.map((o) => `<label class="month-opt ${o.month === sub.month ? 'is-on' : ''}"><input type="radio" name="subMonth" value="${o.month}" ${o.month === sub.month ? 'checked' : ''} />
+            <span><strong>${o.label}</strong><small>${o.dates.length === 1 ? `1 delivery · ${fmtDate(o.dates[0])}` : `${deliveriesTxt(o.dates.length)} · first on ${fmtDate(o.dates[0])}`}</small></span><b>${money(o.dates.length * q.per)}</b></label>`).join('')}
+        </div>
+        <div class="field" style="margin:18px 0 6px"><label for="subNote">Special message <span style="font-weight:500;color:var(--ink-soft)">(optional)</span></label><textarea id="subNote" maxlength="240" placeholder='e.g. "less sugar", "leave it with security"'>${esc(sub.note)}</textarea></div>
+        <p class="fine" style="margin-bottom:16px">Closed days are skipped automatically. The delivery fee for your area is added per delivery at the next step.</p>
+        <button class="btn btn--primary btn--lg btn--block" data-action="sub-details">Continue</button>
+      </div>`;
+      return;
+    }
+    if (sub.step === 'details') {
+      const d = co.details;
+      body.innerHTML = `<div class="co-step">${step(2)}
+        <h3 id="subTitle">Delivery details</h3>
+        <p class="modal__sub">Where should we bring your ${esc(q.p.name)} deliveries?</p>
+        <form class="co-form" id="subForm" novalidate>
+          <div class="field-row">
+            <div class="field"><label for="sName">Full name</label><input id="sName" name="name" autocomplete="name" value="${esc(d.name)}" placeholder="Ama Mensah" /></div>
+            <div class="field"><label for="sPhone">Phone number</label><input id="sPhone" name="phone" inputmode="tel" autocomplete="tel" value="${esc(d.phone)}" placeholder="024 000 0000" /></div>
+          </div>
+          <div class="field"><label for="sZone">Delivery area</label>
+            <select id="sZone" name="zone"><option value="">Select your area…</option>${S.zones.map((z) => `<option value="${z.id}" ${z.id === d.zone ? 'selected' : ''}>${esc(z.name)} · ${money(z.fee)} per delivery</option>`).join('')}</select>
+          </div>
+          <div class="field"><label for="sAddr">Delivery address</label><input id="sAddr" name="address" autocomplete="street-address" value="${esc(d.address)}" placeholder="House number, street or hall & room" /></div>
+          <div class="field"><label for="sLand">Landmark <span style="font-weight:500;color:var(--ink-soft)">(optional)</span></label><input id="sLand" name="landmark" value="${esc(d.landmark)}" placeholder="e.g. opposite the Shell station" /></div>
+        </form>
+        <div id="subSummary">${subSummaryHTML(q)}</div>
+        <button class="btn btn--primary btn--lg btn--block" data-action="sub-pay">Continue to payment</button>
+        <button class="btn btn--ghost btn--block" style="margin-top:10px" data-action="sub-back-month">Back</button>
+      </div>`;
+      return;
+    }
+    if (sub.step === 'pay') {
+      if (!sub.momo) sub.momo = co.details.phone;
+      body.innerHTML = `<div class="co-step">${step(3)}
+        <h3 id="subTitle">Payment</h3>
+        <p class="modal__sub">Pay for the whole month now to confirm your plan.</p>
+        ${subSummaryHTML(q)}
+        <div class="paytabs">
+          <button class="paytab ${sub.pay === 'momo' ? 'is-on' : ''}" data-subpay="momo"><strong>Mobile Money</strong><small>MTN · Telecel · AirtelTigo</small></button>
+          <button class="paytab ${sub.pay === 'card' ? 'is-on' : ''}" data-subpay="card"><strong>Card</strong><small>Visa · Mastercard</small></button>
+        </div>
+        <div class="co-form" style="margin-top:0">
+        ${sub.pay === 'momo' ? `
+          <div class="networks">${[['MTN', '#FFCB05', '#000'], ['Telecel', '#E60000', '#fff'], ['AirtelTigo', '#0B4EA2', '#fff']].map(([n, bg, fg]) => `<button class="network ${sub.network === n ? 'is-on' : ''}" data-subnet="${n}"><i style="background:${bg};color:${fg}">${n.slice(0, 2).toUpperCase()}</i>${n}</button>`).join('')}</div>
+          <div class="field"><label for="subMomo">Mobile Money number</label><input id="subMomo" inputmode="tel" value="${esc(sub.momo)}" placeholder="024 000 0000" /></div>`
+        : `
+          <div class="field"><label for="subCardNo">Card number</label><input id="subCardNo" inputmode="numeric" autocomplete="cc-number" placeholder="4242 4242 4242 4242" maxlength="19" /></div>
+          <div class="field-row">
+            <div class="field"><label for="subCardExp">Expiry</label><input id="subCardExp" inputmode="numeric" autocomplete="cc-exp" placeholder="MM / YY" maxlength="7" /></div>
+            <div class="field"><label for="subCardCvc">CVC</label><input id="subCardCvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" /></div>
+          </div>`}
+        </div>
+        <button class="btn btn--primary btn--lg btn--block" data-action="sub-confirm">${ICON.lock} Pay ${money(q.total)}</button>
+        <div class="secure">${ICON.shield} Secured by our payment partner. Demo only: no money is charged.</div>
+        <button class="btn btn--ghost btn--block" style="margin-top:10px" data-action="sub-back-details">Back to details</button>
+      </div>`;
+      return;
+    }
+    if (sub.step === 'processing') {
+      body.innerHTML = sub.pay === 'momo'
+        ? `<div class="co-step processing"><div class="phone"><span>Approve ${money(q.total)} to Maison Sucré?</span></div><h3 style="padding:0">Check your phone</h3><p>We’ve sent a payment prompt to <b>${esc(sub.momo)}</b>. Enter your ${esc(sub.network)} MoMo PIN to approve.</p><div class="spinner"></div></div>`
+        : `<div class="co-step processing"><div class="spinner"></div><h3 style="padding:0">Processing payment…</h3><p>Please don’t close this window.</p></div>`;
+      return;
+    }
+    if (sub.step === 'done') {
+      const s = sub.result;
+      body.innerHTML = `<div class="co-step done">
+        <div class="tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
+        <h3 id="subTitle">You’re subscribed, ${esc(s.customer.name.split(' ')[0])}!</h3>
+        <p class="modal__sub" style="margin:0">Your ${esc(s.planName)} plan for ${MS.monthLabel(s.month)} is paid and confirmed.</p>
+        <div class="order-no">${s.number}</div>
+        <p style="font-size:.92rem;margin-bottom:4px">${deliveriesTxt(s.deliveries)} · first one on <b>${fmtDate(s.dates[0], { longMonth: true })}</b></p>
+        <div class="sub-dates">${s.dates.map((d) => `<span>${fmtDate(d, { short: true })}</span>`).join('')}</div>
+        <p class="fine">Need to skip a day or change your address? Contact Maison Sucré with your plan number.</p>
+        <button class="btn btn--primary btn--lg btn--block" data-close>Done</button>
+      </div>`;
+    }
+  }
+  function subReadDetails() {
+    const f = $('#subForm'); if (!f) return;
+    ['name', 'phone', 'zone', 'address', 'landmark'].forEach((k) => { co.details[k] = f.elements[k].value.trim(); });
+  }
+  function subToPay() {
+    subReadDetails();
+    const f = $('#subForm'); clearErrs(f);
+    let bad = false;
+    if (co.details.name.length < 2) { fieldErr(f.elements.name, 'Please enter your name'); bad = true; }
+    if (!validPhone(co.details.phone)) { fieldErr(f.elements.phone, 'Enter a valid phone number'); bad = true; }
+    if (!co.details.zone) { fieldErr(f.elements.zone, 'Choose your delivery area'); bad = true; }
+    if (co.details.address.length < 4) { fieldErr(f.elements.address, 'Add your delivery address'); bad = true; }
+    if (bad) return;
+    try { localStorage.setItem('maisonSucre.proto.details', JSON.stringify(co.details)); } catch {}
+    sub.step = 'pay'; renderSub(); $('#subModal .modal__card').scrollTop = 0;
+  }
+  function subPay() {
+    const body = $('#subBody'); clearErrs(body);
+    if (sub.pay === 'momo') {
+      sub.momo = $('#subMomo').value.trim();
+      if (!validPhone(sub.momo)) return fieldErr($('#subMomo'), 'Enter your Mobile Money number');
+    } else {
+      const no = $('#subCardNo').value.replace(/\s/g, ''), exp = $('#subCardExp').value, cvc = $('#subCardCvc').value;
+      let bad = false;
+      if (no.length < 12) { fieldErr($('#subCardNo'), 'Enter a valid card number'); bad = true; }
+      if (!/^\d{2}\s?\/\s?\d{2}$/.test(exp)) { fieldErr($('#subCardExp'), 'MM / YY'); bad = true; }
+      if (cvc.length < 3) { fieldErr($('#subCardCvc'), '3–4 digits'); bad = true; }
+      if (bad) return;
+    }
+    if (!subQuote().opt) { toast('Sorry, this month can no longer be booked. Please choose again.', { warn: true }); sub.step = 'month'; return renderSub(); }
+    sub.step = 'processing'; renderSub();
+    setTimeout(() => {
+      const s = MS.placeSubscription({
+        planId: sub.planId, month: sub.month, note: sub.note, zoneId: co.details.zone,
+        customer: { name: co.details.name, phone: co.details.phone, address: co.details.address + (co.details.landmark ? ` (${co.details.landmark})` : '') },
+        paymentMethod: sub.pay === 'momo' ? `${sub.network} MoMo` : 'Card',
+      });
+      if (!s) { toast('Sorry, something changed. Please try again.', { warn: true }); sub.step = 'month'; return renderSub(); }
+      sub.result = s; sub.step = 'done'; renderSub(); renderPlans(); confetti();
+    }, sub.pay === 'momo' ? 3600 : 2200);
+  }
+
+  /* ---------------- Reviews ---------------- */
+  const REVIEWS_SHOWN = 6;
+  let showAllReviews = false;
+  let rvRating = 0;
+  const starsHTML = (n) => `<span class="stars" role="img" aria-label="${n} out of 5 stars">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= Math.round(n) ? 'on' : ''}">★</i>`).join('')}</span>`;
+  function ago(iso) {
+    const d = new Date(iso), m = Math.round((MS.now() - d) / 6e4);
+    if (m < 2) return 'just now';
+    if (m < 60) return `${m} minutes ago`;
+    const h = Math.round(m / 60); if (h < 24) return `${h} hour${h > 1 ? 's' : ''} ago`;
+    const days = Math.round(h / 24); if (days < 30) return `${days} day${days > 1 ? 's' : ''} ago`;
+    return `${MS.MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  }
+  const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  function renderReviews() {
+    const list = MS.state.reviews.filter((r) => r.status === 'approved').sort((a, b) => b.at.localeCompare(a.at));
+    const n = list.length;
+    const avg = n ? list.reduce((s, r) => s + r.rating, 0) / n : 0;
+    const writeBtn = '<button class="btn btn--primary" data-action="write-review">Write a review</button>';
+    $('#reviewsSummary').innerHTML = n
+      ? `<div class="rv-sum"><strong>${avg.toFixed(1)}</strong><div>${starsHTML(avg)}<small>from ${n} review${n > 1 ? 's' : ''}</small></div></div>${writeBtn}`
+      : writeBtn;
+    const shown = showAllReviews ? list : list.slice(0, REVIEWS_SHOWN);
+    $('#reviewsGrid').innerHTML = n
+      ? shown.map((r) => `<article class="rv-card">
+          <div class="rv-card__top">${starsHTML(r.rating)}<small>${ago(r.at)}</small></div>
+          <p class="rv-card__text">“${esc(r.text)}”</p>
+          <div class="rv-card__who"><span class="rv-card__av" aria-hidden="true">${esc(initials(r.name))}</span><div><strong>${esc(r.name)}</strong>${r.verified ? '<small class="rv-verified">✓ Verified order</small>' : ''}</div></div>
+        </article>`).join('')
+      : '<div class="empty reviews__empty"><h4>No reviews yet</h4><p>Ordered from us? Be the first to tell everyone what you thought.</p></div>';
+    $('#reviewsMore').innerHTML = n > REVIEWS_SHOWN
+      ? `<button class="btn btn--ghost" data-action="more-reviews">${showAllReviews ? 'Show fewer reviews' : `Show all ${n} reviews`}</button>` : '';
+  }
+  function openReview() {
+    rvRating = 0;
+    const needsApproval = MS.state.settings.reviewsNeedApproval;
+    $('#rvBody').innerHTML = `
+      <p class="eyebrow">Write a review</p>
+      <h3 id="rvTitle">How was your order?</h3>
+      <p class="modal__sub">Your review helps other customers choose, and helps us get even better.</p>
+      <form class="rv-form" id="reviewForm" novalidate>
+        <div class="field"><label id="rvStarsLbl">Your rating</label>
+          <div class="stars-in" id="rvStars" role="radiogroup" aria-labelledby="rvStarsLbl">${[1, 2, 3, 4, 5].map((i) => `<button type="button" role="radio" aria-checked="false" aria-label="${i} star${i > 1 ? 's' : ''}" data-star="${i}">★</button>`).join('')}</div>
+        </div>
+        <div class="field"><label for="rvName">Your name</label><input id="rvName" name="name" autocomplete="name" maxlength="60" placeholder="e.g. Ama Mensah" /></div>
+        <div class="field"><label for="rvText">Your review</label><textarea id="rvText" name="text" maxlength="500" placeholder="What did you order? How was it?"></textarea></div>
+        <div class="field"><label for="rvOrder">Order number <span style="font-weight:500;color:var(--ink-soft)">(optional)</span></label><input id="rvOrder" name="order" placeholder="e.g. MS-1048" /><small class="rv-hint">Add it to show a “Verified order” badge on your review.</small></div>
+        <button class="btn btn--primary btn--lg btn--block" type="submit">Post review</button>
+        ${needsApproval ? '<p class="fine">Reviews appear on the website once Maison Sucré has approved them.</p>' : ''}
+      </form>`;
+    showLayer($('#reviewModal'));
+  }
+  function setRating(n) {
+    rvRating = n;
+    $$('#rvStars button').forEach((b) => { const on = Number(b.dataset.star) <= n; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', String(Number(b.dataset.star) === n)); });
+    const w = $('#rvStars').closest('.has-error'); if (w) { w.classList.remove('has-error'); $('.field__err', w)?.remove(); }
+  }
+  function submitReview(f) {
+    clearErrs(f);
+    const name = f.elements.name.value.trim(), text = f.elements.text.value.trim(), orderNumber = f.elements.order.value.trim();
+    let bad = false;
+    if (!rvRating) { fieldErr($('#rvStars'), 'Choose a star rating'); bad = true; }
+    if (name.length < 2) { fieldErr(f.elements.name, 'Please tell us your name'); bad = true; }
+    if (text.length < 10) { fieldErr(f.elements.text, 'Tell us a little more (at least 10 characters)'); bad = true; }
+    if (bad) return;
+    const r = MS.addReview({ name, rating: rvRating, text, orderNumber });
+    $('#rvBody').innerHTML = `<div class="co-step done">
+        <div class="tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
+        <h3 id="rvTitle">Thank you, ${esc(name.split(' ')[0])}!</h3>
+        <p class="modal__sub" style="margin:0">${r.status === 'pending' ? 'Your review has been sent. It will appear on the website once it’s approved.' : 'Your review is now live on the website.'}</p>
+        <button class="btn btn--primary btn--block" data-close>Done</button>
+      </div>`;
+    renderReviews();
   }
 
   /* ---------------- Contact ---------------- */
@@ -570,7 +941,7 @@
   /* ---------------- Render all ---------------- */
   function renderAll() {
     validateCartDate();
-    renderStatus(); renderContext(); renderChips(); renderMenu(); renderCartUI(); renderRolls(); renderContact(); renderProto(); renderProtoClock();
+    renderCopy(); renderStatus(); renderContext(); renderChips(); renderMenu(); renderCartUI(); renderRolls(); renderPlans(); renderReviews(); renderContact(); renderProto(); renderProtoClock();
   }
 
   /* ---------------- Events ---------------- */
@@ -595,6 +966,10 @@
       else renderCalInfo(d.day);
       return;
     }
+    if (d.star) return setRating(Number(d.star));
+    if (d.plan) return openSub(d.plan);
+    if (d.subpay) { sub.momo = $('#subMomo')?.value || sub.momo; sub.pay = d.subpay; return renderSub(); }
+    if (d.subnet) { sub.momo = $('#subMomo')?.value || sub.momo; sub.network = d.subnet; return renderSub(); }
     if (d.pay) { co.pay = d.pay; return renderCheckout(); }
     if (d.net) { co.momo = $('#momo')?.value || co.momo; co.network = d.net; return renderCheckout(); }
     if (d.preset) {
@@ -606,6 +981,16 @@
     }
     switch (d.action) {
       case 'pick-date': return openDateModal();
+      case 'write-review': return openReview();
+      case 'sub-details': sub.step = 'details'; return renderSub();
+      case 'sub-back-month': subReadDetails(); sub.step = 'month'; return renderSub();
+      case 'sub-pay': return subToPay();
+      case 'sub-back-details': sub.step = 'details'; return renderSub();
+      case 'sub-confirm': return subPay();
+      case 'more-reviews':
+        showAllReviews = !showAllReviews; renderReviews();
+        if (!showAllReviews) $('#reviews').scrollIntoView({ behavior: 'smooth' });
+        return;
       case 'checkout': hideLayer(); return setTimeout(openCheckout, 200);
       case 'browse': hideLayer(); return document.getElementById('menu').scrollIntoView({ behavior: 'smooth' });
       case 'to-pay': return toPay();
@@ -630,20 +1015,31 @@
     openDateModal();
   });
   $('#rollsCta').addEventListener('click', () => {
-    activeCat = 'cinnamon'; renderChips(); renderMenu();
+    activeCat = weeklyCats()[0]?.id || 'all'; renderChips(); renderMenu();
     document.getElementById('menu').scrollIntoView({ behavior: 'smooth' });
   });
   document.addEventListener('input', (e) => {
     if (e.target.id === 'note') { cart.note = e.target.value; saveCart(); }
+    if (e.target.id === 'subNote') sub.note = e.target.value;
     if (e.target.id === 'dZone') { readDetails(); $('#detailsSummary').innerHTML = summaryHTML(false); }
     if (e.target.closest('.has-error')) { const w = e.target.closest('.has-error'); w.classList.remove('has-error'); $('.field__err', w)?.remove(); }
-    if (e.target.id === 'cardNo') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 16).replace(/(.{4})/g, '$1 ').trim();
-    if (e.target.id === 'cardExp') { let v = e.target.value.replace(/\D/g, '').slice(0, 4); if (v.length > 2) v = v.slice(0, 2) + ' / ' + v.slice(2); e.target.value = v; }
-    if (e.target.id === 'cardCvc') e.target.value = e.target.value.replace(/\D/g, '');
+    if (e.target.id === 'cardNo' || e.target.id === 'subCardNo') e.target.value = e.target.value.replace(/\D/g, '').slice(0, 16).replace(/(.{4})/g, '$1 ').trim();
+    if (e.target.id === 'cardExp' || e.target.id === 'subCardExp') { let v = e.target.value.replace(/\D/g, '').slice(0, 4); if (v.length > 2) v = v.slice(0, 2) + ' / ' + v.slice(2); e.target.value = v; }
+    if (e.target.id === 'cardCvc' || e.target.id === 'subCardCvc') e.target.value = e.target.value.replace(/\D/g, '');
   });
-  document.addEventListener('change', (e) => { if (e.target.id === 'dZone') { readDetails(); $('#detailsSummary').innerHTML = summaryHTML(false); } });
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'dZone') { readDetails(); $('#detailsSummary').innerHTML = summaryHTML(false); }
+    if (e.target.id === 'sZone') { subReadDetails(); $('#subSummary').innerHTML = subSummaryHTML(subQuote()); }
+    if (e.target.name === 'subMonth') { sub.month = e.target.value; renderSub(); }
+  });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (openLayer && !(openLayer.id === 'checkout' && co.step === 'processing')) hideLayer(); $('#proto').classList.remove('is-open'); }
+    if (e.key === 'Escape') { if (openLayer && !(openLayer.id === 'checkout' && co.step === 'processing') && !(openLayer.id === 'subModal' && sub.step === 'processing')) hideLayer(); $('#proto').classList.remove('is-open'); }
+  });
+
+  // Review form
+  document.addEventListener('submit', (e) => {
+    if (e.target.id !== 'reviewForm') return;
+    e.preventDefault(); submitReview(e.target);
   });
 
   // Launch sign-up
@@ -698,7 +1094,7 @@
     renderStatus(); renderRolls(); renderProtoClock();
     if (openLayer && openLayer.id === 'dateModal') renderCalInfo();
     const od = openDate();
-    if (od !== lastOpen) { lastOpen = od; renderAll(); if (!od) toast('Ordering has closed for today. See you at 6am!', { warn: true }); else toast(`Ordering is now open for ${fmtDate(od)}!`); }
+    if (od !== lastOpen) { lastOpen = od; renderAll(); if (!od) toast(`Ordering has closed for today. See you at ${fmtHourShort(MS.state.settings.openHour)}!`, { warn: true }); else toast(`Ordering is now open for ${fmtDate(od)}!`); }
   }, 1000);
 
   // Boot

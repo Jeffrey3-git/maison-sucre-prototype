@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Maison Sucré · Brunch & Pâtisserie, made to order</title>
+  <title>Maison Sucré · Breakfast & Pâtisserie, made to order</title>
   <meta name="description" content="Pre-order fresh breakfast, juices, coffee, milkshakes and our Saturday-only signature cinnamon rolls. Order by 6pm, delivered the next day." />
   <meta name="theme-color" content="#6B1426" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%236B1426'/%3E%3Ctext x='32' y='42' font-family='Georgia,serif' font-style='italic' font-size='30' text-anchor='middle' fill='%23FBF3E6'%3EMS%3C/text%3E%3C/svg%3E" />
@@ -35,7 +35,9 @@
       <nav class="nav__links" aria-label="Main">
         <a href="#menu">Menu</a>
         <a href="#how">How it works</a>
-        <a href="#rolls">Cinnamon Rolls</a>
+        <a href="#plans" class="nav__wide" data-plans>Plans</a>
+        <a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a>
+        <a href="#reviews" class="nav__wide">Reviews</a>
         <a href="#launch">Launch list</a>
         <a href="#contact">Contact</a>
       </nav>
@@ -57,7 +59,9 @@
   <div class="mnav" id="mnav">
     <a href="#menu">Menu</a>
     <a href="#how">How it works</a>
-    <a href="#rolls">Cinnamon Rolls</a>
+    <a href="#plans" data-plans>Monthly plans</a>
+    <a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a>
+    <a href="#reviews">Reviews</a>
     <a href="#launch">Launch list</a>
     <a href="#contact">Contact</a>
   </div>
@@ -70,14 +74,14 @@
       </div>
       <div class="container hero__inner">
         <div class="hero__copy">
-          <p class="eyebrow reveal"><span class="pill pill--soft">Opening January 2027</span> Brunch · Pâtisserie · Coffee</p>
+          <p class="eyebrow reveal"><span class="pill pill--soft" data-s="launch">Opening January 2027</span> Breakfast · Pâtisserie · Coffee</p>
           <h1 class="hero__title reveal">
             Sweet mornings,<br />
             <em>made to order.</em>
           </h1>
           <p class="hero__lead reveal">
-            Fresh breakfasts, cold-pressed juices, proper coffee and our famous Saturday cinnamon rolls.
-            Order today by 6pm and we’ll bake it fresh and deliver it tomorrow.
+            Fresh breakfasts, cold-pressed juices, proper coffee and our famous <span data-s="weekly-day">Saturday</span> <span data-s="weekly-short-lc">cinnamon rolls</span>.
+            Order today by <span data-s="close">6pm</span> and we’ll bake it fresh and deliver it tomorrow.
           </p>
           <div class="hero__ctas reveal">
             <button class="btn btn--primary btn--lg" id="heroOrder" type="button">
@@ -87,9 +91,9 @@
             <a class="btn btn--ghost btn--lg" href="#menu">Browse the menu</a>
           </div>
           <ul class="hero__facts reveal">
-            <li><strong>6am–6pm</strong><span>order the day before</span></li>
+            <li><strong data-s="window">6am–6pm</strong><span>order the day before</span></li>
             <li><strong>Next day</strong><span>freshly made &amp; delivered</span></li>
-            <li><strong>Saturdays</strong><span>signature cinnamon rolls</span></li>
+            <li data-weekly><strong data-s="weekly-days">Saturdays</strong><span>signature <span data-s="weekly-short-lc">cinnamon rolls</span></span></li>
           </ul>
         </div>
 
@@ -98,14 +102,14 @@
             <img src="https://images.unsplash.com/photo-1567620905732-2d1ec7ab7445?auto=format&fit=crop&w=900&q=80" alt="" />
           </div>
           <div class="hero__frame hero__frame--a float-a">
-            <img src="https://images.unsplash.com/photo-1645995575875-ea6511c9d127?auto=format&fit=crop&w=500&q=80" alt="" />
+            <img id="heroWeeklyImg" src="https://images.unsplash.com/photo-1645995575875-ea6511c9d127?auto=format&fit=crop&w=500&q=80" alt="" />
           </div>
           <div class="hero__frame hero__frame--b float-b">
             <img src="https://images.unsplash.com/photo-1517701604599-bb29b565090c?auto=format&fit=crop&w=500&q=80" alt="" />
           </div>
-          <div class="hero__tag hero__tag--1 float-b">
+          <div class="hero__tag hero__tag--1 float-b" data-weekly>
             <span class="hero__tag-ico">★</span>
-            <div><strong>Cinnamon Roll Saturdays</strong><small>Order Fridays, 6am–6pm</small></div>
+            <div><strong><span data-s="weekly-one">Cinnamon Roll</span> <span data-s="weekly-days">Saturdays</span></strong><small>Order <span data-s="order-days">Fridays</span>, <span data-s="window">6am–6pm</span></small></div>
           </div>
           <div class="hero__tag hero__tag--2 float-a">
             <span class="hero__tag-ico hero__tag-ico--green">✓</span>
@@ -113,7 +117,7 @@
           </div>
           <svg class="hero__badge" viewBox="0 0 200 200">
             <defs><path id="circ" d="M100,100 m-78,0 a78,78 0 1,1 156,0 a78,78 0 1,1 -156,0" /></defs>
-            <text><textPath href="#circ">MAISON SUCRÉ · FRESH EVERY MORNING · MADE WITH LOVE · </textPath></text>
+            <text><textPath href="#circ" id="heroBadgeText" textLength="488" lengthAdjust="spacing">MAISON SUCRÉ · FRESH EVERY MORNING · MADE WITH LOVE · </textPath></text>
           </svg>
         </div>
       </div>
@@ -121,7 +125,7 @@
 
     <!-- Marquee -->
     <div class="marquee" aria-hidden="true">
-      <div class="marquee__track">
+      <div class="marquee__track" id="marqueeTrack">
         <span>Classic Pancakes</span><i>✦</i><span>Biscoff Cinnamon Rolls</span><i>✦</i><span>Dalgona Coffee</span><i>✦</i><span>Fresh Pineapple Juice</span><i>✦</i><span>Breakfast Combos</span><i>✦</i><span>Chocolate Milkshakes</span><i>✦</i><span>Classic Waffles</span><i>✦</i><span>Iced Coffee</span><i>✦</i>
         <span>Classic Pancakes</span><i>✦</i><span>Biscoff Cinnamon Rolls</span><i>✦</i><span>Dalgona Coffee</span><i>✦</i><span>Fresh Pineapple Juice</span><i>✦</i><span>Breakfast Combos</span><i>✦</i><span>Chocolate Milkshakes</span><i>✦</i><span>Classic Waffles</span><i>✦</i><span>Iced Coffee</span><i>✦</i>
       </div>
@@ -140,7 +144,7 @@
             <span class="step__num">01</span>
             <div class="step__ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" fill="currentColor"/></svg></div>
             <h3>Pick your day</h3>
-            <p>Choose your production date on the booking calendar. Ordering for tomorrow is open 6am–6pm today.</p>
+            <p>Choose your production date on the booking calendar. Ordering for tomorrow is open <span data-s="window">6am–6pm</span> today.</p>
           </li>
           <li class="step reveal">
             <span class="step__num">02</span>
@@ -152,7 +156,7 @@
             <span class="step__num">03</span>
             <div class="step__ico"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg></div>
             <h3>Pay securely</h3>
-            <p>Add your delivery details, then pay by Mobile Money or card before the 6pm cut-off.</p>
+            <p>Add your delivery details, then pay by Mobile Money or card before the <span data-s="close">6pm</span> cut-off.</p>
           </li>
           <li class="step reveal">
             <span class="step__num">04</span>
@@ -167,25 +171,25 @@
             <div class="schedule__top">
               <span class="pill">Every day</span>
               <h3>Regular menu</h3>
-              <p>Breakfast, Juices, Coffee &amp; Milkshakes</p>
+              <p data-s="regular-cats">Breakfast, Juices, Coffee &amp; Milkshakes</p>
             </div>
             <div class="timeline">
-              <div class="timeline__row"><span class="timeline__day">Day before</span><div class="timeline__bar"><i style="left:25%;width:50%"></i></div><span class="timeline__note">6am – 6pm</span></div>
+              <div class="timeline__row"><span class="timeline__day">Day before</span><div class="timeline__bar"><i data-s-bar style="left:25%;width:50%"></i></div><span class="timeline__note" data-s="window">6am – 6pm</span></div>
               <div class="timeline__row"><span class="timeline__day">Your day</span><div class="timeline__bar timeline__bar--deliver"><i style="left:20%;width:40%"></i></div><span class="timeline__note">Fresh delivery</span></div>
             </div>
-            <p class="schedule__eg">e.g. for <strong>Wednesday</strong>, order <strong>Tuesday</strong> between 6:00am and 6:00pm.</p>
+            <p class="schedule__eg">e.g. for <strong>Wednesday</strong>, order <strong>Tuesday</strong> between <span data-s="window-long">6:00am and 6:00pm</span>.</p>
           </div>
-          <div class="schedule__card schedule__card--dark">
+          <div class="schedule__card schedule__card--dark" data-weekly>
             <div class="schedule__top">
               <span class="pill pill--gold">Weekly special</span>
-              <h3>Signature Cinnamon Rolls</h3>
-              <p>Classic, Oreo, Biscoff &amp; Caramel</p>
+              <h3 data-s="weekly-name">Signature Cinnamon Rolls</h3>
+              <p data-s="weekly-list">Classic, Oreo, Biscoff &amp; Caramel</p>
             </div>
             <div class="timeline">
-              <div class="timeline__row"><span class="timeline__day">Friday</span><div class="timeline__bar"><i style="left:25%;width:50%"></i></div><span class="timeline__note">6am – 6pm</span></div>
-              <div class="timeline__row"><span class="timeline__day">Saturday</span><div class="timeline__bar timeline__bar--deliver"><i style="left:20%;width:40%"></i></div><span class="timeline__note">Baked &amp; delivered</span></div>
+              <div class="timeline__row"><span class="timeline__day" data-s="order-day">Friday</span><div class="timeline__bar"><i data-s-bar style="left:25%;width:50%"></i></div><span class="timeline__note" data-s="window">6am – 6pm</span></div>
+              <div class="timeline__row"><span class="timeline__day" data-s="weekly-day">Saturday</span><div class="timeline__bar timeline__bar--deliver"><i style="left:20%;width:40%"></i></div><span class="timeline__note">Baked &amp; delivered</span></div>
             </div>
-            <p class="schedule__eg">Mix rolls with anything on the regular menu in one Friday order. It all arrives Saturday.</p>
+            <p class="schedule__eg">Mix <span data-s="weekly-short-lc">rolls</span> with anything on the regular menu in one <span data-s="order-day">Friday</span> order. It all arrives <span data-s="weekly-day">Saturday</span>.</p>
           </div>
         </div>
       </div>
@@ -208,17 +212,29 @@
       </div>
     </section>
 
+    <!-- MONTHLY PLANS -->
+    <section class="section plans" id="plans" data-plans>
+      <div class="container">
+        <div class="section__head reveal">
+          <p class="eyebrow">Monthly plans</p>
+          <h2>Breakfast sorted, <em>all month long.</em></h2>
+          <p class="section__lead">Subscribe once and we’ll deliver on your plan’s days for the whole month, for less than ordering day by day.</p>
+        </div>
+        <div class="plans__grid" id="plansGrid"></div>
+      </div>
+    </section>
+
     <!-- CINNAMON ROLLS FEATURE -->
-    <section class="rolls" id="rolls">
+    <section class="rolls" id="rolls" data-weekly>
       <div class="container rolls__inner">
         <div class="rolls__media reveal">
-          <img src="https://images.unsplash.com/photo-1509365465985-25d11c17e812?auto=format&fit=crop&w=1000&q=80" alt="A tray of freshly baked cinnamon rolls dusted with sugar" loading="lazy" />
-          <div class="rolls__sticker">Only on<br /><strong>Saturdays</strong></div>
+          <img id="rollsImg" src="https://images.unsplash.com/photo-1509365465985-25d11c17e812?auto=format&fit=crop&w=1000&q=80" alt="A tray of freshly baked cinnamon rolls dusted with sugar" loading="lazy" />
+          <div class="rolls__sticker">Only on<br /><strong data-s="weekly-days">Saturdays</strong></div>
         </div>
         <div class="rolls__copy reveal">
           <p class="eyebrow eyebrow--light">The signature</p>
-          <h2>Cinnamon rolls worth <em>waiting all week</em> for.</h2>
-          <p>Hand-rolled, slow-proved and baked every Saturday morning in four flavours: Classic Cream Cheese, Oreo, Biscoff and Caramel. Orders open Fridays from 6am to 6pm, and they always sell out.</p>
+          <h2><span data-s="weekly-short-sc">Cinnamon rolls</span> worth <em>waiting all week</em> for.</h2>
+          <p><span data-s="weekly-blurb">Hand-rolled, slow-proved and always worth the wait.</span> Baked fresh every <span data-s="weekly-day">Saturday</span> morning in <span data-s="weekly-flavours">four flavours: Classic Cream Cheese, Oreo, Biscoff and Caramel</span>. Orders open <span data-s="order-days">Fridays</span> from <span data-s="window-to">6am to 6pm</span>, and they always sell out.</p>
           <div class="countdown" id="rollsCountdown">
             <div><strong data-u="d">0</strong><span>days</span></div>
             <div><strong data-u="h">00</strong><span>hours</span></div>
@@ -231,18 +247,33 @@
       </div>
     </section>
 
+    <!-- REVIEWS -->
+    <section class="section reviews" id="reviews">
+      <div class="container">
+        <div class="section__head section__head--row reveal">
+          <div>
+            <p class="eyebrow">Reviews</p>
+            <h2>Kind words from <em>our customers.</em></h2>
+          </div>
+          <div class="reviews__summary" id="reviewsSummary"></div>
+        </div>
+        <div class="reviews__grid" id="reviewsGrid"></div>
+        <div class="reviews__more" id="reviewsMore"></div>
+      </div>
+    </section>
+
     <!-- LAUNCH LIST -->
     <section class="section launch" id="launch">
       <div class="container">
         <div class="launch__card reveal">
           <div class="launch__copy">
-            <p class="eyebrow">Opening January 2027</p>
+            <p class="eyebrow" data-s="launch">Opening January 2027</p>
             <h2>Be first in line <em>on launch day.</em></h2>
             <p>Leave your name and phone or email and we’ll let you know the moment Maison Sucré opens, plus a little something on your first order.</p>
             <ul class="launch__perks">
               <li>Launch-day announcement</li>
               <li>First look at the full menu</li>
-              <li>Early access to cinnamon roll Fridays</li>
+              <li data-weekly>Early access to <span data-s="weekly-one-lc">cinnamon roll</span> <span data-s="order-days">Fridays</span></li>
             </ul>
           </div>
           <form class="launch__form" id="launchForm" novalidate>
@@ -282,16 +313,16 @@
     <div class="container footer__inner">
       <div>
         <a href="#top" class="logo logo--light"><span class="logo__mark">MS</span><span class="logo__word">Maison <em>Sucré</em></span></a>
-        <p class="footer__tag">Brunch, pâtisserie &amp; coffee, freshly made to order.</p>
+        <p class="footer__tag">Breakfast, pâtisserie &amp; coffee, freshly made to order.</p>
       </div>
       <div class="footer__cols">
-        <div><h4>Order</h4><a href="#menu">Menu</a><a href="#how">How it works</a><a href="#rolls">Cinnamon Rolls</a></div>
-        <div><h4>Hours</h4><p>Pre-orders 6am–6pm<br />Delivery next day<br />All times Ghana (GMT)</p></div>
-        <div><h4>Stay close</h4><a href="#launch">Launch list</a><a href="#contact">Contact</a></div>
+        <div><h4>Order</h4><a href="#menu">Menu</a><a href="#plans" data-plans>Monthly plans</a><a href="#how">How it works</a><a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a></div>
+        <div><h4>Hours</h4><p>Pre-orders <span data-s="window">6am–6pm</span><br />Delivery next day<br />All times Ghana (GMT)</p></div>
+        <div><h4>Stay close</h4><a href="#reviews">Reviews</a><a href="#launch">Launch list</a><a href="#contact">Contact</a></div>
       </div>
     </div>
     <div class="container footer__base">
-      <span>© 2027 Maison Sucré. All rights reserved.</span>
+      <span>© <span data-s="year">2027</span> Maison Sucré. All rights reserved.</span>
       <span>Interactive preview · v0.1</span>
     </div>
   </footer>
@@ -329,11 +360,27 @@
       <div class="cal" id="cal"></div>
       <div class="cal__legend">
         <span><i class="lg lg--open"></i>Open for ordering</span>
-        <span><i class="lg lg--rolls"></i>Cinnamon roll day</span>
+        <span data-weekly><i class="lg lg--rolls"></i><span data-s="weekly-one-sc">Cinnamon roll</span> day</span>
         <span><i class="lg lg--closed"></i>Closed</span>
       </div>
       <div class="cal__info" id="calInfo"></div>
       <button class="btn btn--primary btn--lg btn--block" id="dateConfirm" type="button" disabled>Continue to menu</button>
+    </div>
+  </div>
+
+  <!-- Subscription modal -->
+  <div class="modal" id="subModal" role="dialog" aria-modal="true" aria-labelledby="subTitle" aria-hidden="true">
+    <div class="modal__card modal__card--checkout">
+      <button class="icon-btn modal__x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <div id="subBody"></div>
+    </div>
+  </div>
+
+  <!-- Review modal -->
+  <div class="modal" id="reviewModal" role="dialog" aria-modal="true" aria-labelledby="rvTitle" aria-hidden="true">
+    <div class="modal__card">
+      <button class="icon-btn modal__x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <div id="rvBody"></div>
     </div>
   </div>
 
