@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Maison Sucré · Brunch & Pâtisserie, made to order</title>
+  <title>Maison Sucré · Breakfast & Pâtisserie, made to order</title>
   <meta name="description" content="Pre-order fresh breakfast, juices, coffee, milkshakes and our Saturday-only signature cinnamon rolls. Order by 6pm, delivered the next day." />
   <meta name="theme-color" content="#6B1426" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%236B1426'/%3E%3Ctext x='32' y='42' font-family='Georgia,serif' font-style='italic' font-size='30' text-anchor='middle' fill='%23FBF3E6'%3EMS%3C/text%3E%3C/svg%3E" />
@@ -35,7 +35,9 @@
       <nav class="nav__links" aria-label="Main">
         <a href="#menu">Menu</a>
         <a href="#how">How it works</a>
+        <a href="#plans" class="nav__wide" data-plans>Plans</a>
         <a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a>
+        <a href="#reviews" class="nav__wide">Reviews</a>
         <a href="#launch">Launch list</a>
         <a href="#contact">Contact</a>
       </nav>
@@ -57,7 +59,9 @@
   <div class="mnav" id="mnav">
     <a href="#menu">Menu</a>
     <a href="#how">How it works</a>
+    <a href="#plans" data-plans>Monthly plans</a>
     <a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a>
+    <a href="#reviews">Reviews</a>
     <a href="#launch">Launch list</a>
     <a href="#contact">Contact</a>
   </div>
@@ -70,7 +74,7 @@
       </div>
       <div class="container hero__inner">
         <div class="hero__copy">
-          <p class="eyebrow reveal"><span class="pill pill--soft" data-s="launch">Opening January 2027</span> Brunch · Pâtisserie · Coffee</p>
+          <p class="eyebrow reveal"><span class="pill pill--soft" data-s="launch">Opening January 2027</span> Breakfast · Pâtisserie · Coffee</p>
           <h1 class="hero__title reveal">
             Sweet mornings,<br />
             <em>made to order.</em>
@@ -208,6 +212,18 @@
       </div>
     </section>
 
+    <!-- MONTHLY PLANS -->
+    <section class="section plans" id="plans" data-plans>
+      <div class="container">
+        <div class="section__head reveal">
+          <p class="eyebrow">Monthly plans</p>
+          <h2>Breakfast sorted, <em>all month long.</em></h2>
+          <p class="section__lead">Subscribe once and we’ll deliver on your plan’s days for the whole month, for less than ordering day by day.</p>
+        </div>
+        <div class="plans__grid" id="plansGrid"></div>
+      </div>
+    </section>
+
     <!-- CINNAMON ROLLS FEATURE -->
     <section class="rolls" id="rolls" data-weekly>
       <div class="container rolls__inner">
@@ -228,6 +244,21 @@
           <p class="rolls__note" id="rollsNote">until Friday ordering opens</p>
           <button class="btn btn--gold btn--lg" id="rollsCta" type="button">See the cinnamon rolls</button>
         </div>
+      </div>
+    </section>
+
+    <!-- REVIEWS -->
+    <section class="section reviews" id="reviews">
+      <div class="container">
+        <div class="section__head section__head--row reveal">
+          <div>
+            <p class="eyebrow">Reviews</p>
+            <h2>Kind words from <em>our customers.</em></h2>
+          </div>
+          <div class="reviews__summary" id="reviewsSummary"></div>
+        </div>
+        <div class="reviews__grid" id="reviewsGrid"></div>
+        <div class="reviews__more" id="reviewsMore"></div>
       </div>
     </section>
 
@@ -282,12 +313,12 @@
     <div class="container footer__inner">
       <div>
         <a href="#top" class="logo logo--light"><span class="logo__mark">MS</span><span class="logo__word">Maison <em>Sucré</em></span></a>
-        <p class="footer__tag">Brunch, pâtisserie &amp; coffee, freshly made to order.</p>
+        <p class="footer__tag">Breakfast, pâtisserie &amp; coffee, freshly made to order.</p>
       </div>
       <div class="footer__cols">
-        <div><h4>Order</h4><a href="#menu">Menu</a><a href="#how">How it works</a><a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a></div>
+        <div><h4>Order</h4><a href="#menu">Menu</a><a href="#plans" data-plans>Monthly plans</a><a href="#how">How it works</a><a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a></div>
         <div><h4>Hours</h4><p>Pre-orders <span data-s="window">6am–6pm</span><br />Delivery next day<br />All times Ghana (GMT)</p></div>
-        <div><h4>Stay close</h4><a href="#launch">Launch list</a><a href="#contact">Contact</a></div>
+        <div><h4>Stay close</h4><a href="#reviews">Reviews</a><a href="#launch">Launch list</a><a href="#contact">Contact</a></div>
       </div>
     </div>
     <div class="container footer__base">
@@ -334,6 +365,22 @@
       </div>
       <div class="cal__info" id="calInfo"></div>
       <button class="btn btn--primary btn--lg btn--block" id="dateConfirm" type="button" disabled>Continue to menu</button>
+    </div>
+  </div>
+
+  <!-- Subscription modal -->
+  <div class="modal" id="subModal" role="dialog" aria-modal="true" aria-labelledby="subTitle" aria-hidden="true">
+    <div class="modal__card modal__card--checkout">
+      <button class="icon-btn modal__x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <div id="subBody"></div>
+    </div>
+  </div>
+
+  <!-- Review modal -->
+  <div class="modal" id="reviewModal" role="dialog" aria-modal="true" aria-labelledby="rvTitle" aria-hidden="true">
+    <div class="modal__card">
+      <button class="icon-btn modal__x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <div id="rvBody"></div>
     </div>
   </div>
 
