@@ -13,7 +13,10 @@
   /* ---------------- Seed data (from the agreed launch menu) --------------- */
   const SEED_CATEGORIES = [
     { id: 'breakfast', name: 'Breakfast', schedule: 'regular' },
-    { id: 'cinnamon', name: 'Signature Cinnamon Rolls', schedule: 'weekly' },
+    // Weekly categories also carry the website wording for the weekly special (editable in Admin → Categories):
+    // short = plural name used in sentences, one = singular, blurb = feature-section description, feature = item whose photo is featured.
+    { id: 'cinnamon', name: 'Signature Cinnamon Rolls', schedule: 'weekly',
+      short: 'Cinnamon Rolls', one: 'Cinnamon Roll', blurb: 'Hand-rolled, slow-proved and always worth the wait.', feature: 'roll-biscoff' },
     { id: 'juices', name: 'Fresh Juices', schedule: 'regular' },
     { id: 'coffee', name: 'Coffee', schedule: 'regular' },
     { id: 'milkshakes', name: 'Milkshakes', schedule: 'regular' },
@@ -78,6 +81,8 @@
       { id: 'spintex', name: 'Spintex / Tema', fee: 40 },
     ],
     contact: { phone: '', whatsapp: '', instagram: '', tiktok: '' },
+    launchLabel: 'January 2027', // shown on the website as "Opening …"
+    badgeText: 'Fresh every morning · Made with love', // spinning hero badge, after "Maison Sucré ·"
   };
 
   /* ---------------- Date helpers (Ghana time = GMT = UTC) ----------------- */
@@ -95,6 +100,7 @@
     return `${day} ${d.getUTCDate()} ${mon}`;
   };
   const fmtHour = (h) => `${((h + 11) % 12) + 1}:00${h < 12 ? 'am' : 'pm'}`;
+  const fmtHourShort = (h) => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`;
   const fmtTime = (d) => {
     const h = d.getUTCHours(), m = d.getUTCMinutes();
     return `${((h + 11) % 12) + 1}:${pad(m)}${h < 12 ? 'am' : 'pm'}`;
@@ -199,6 +205,12 @@
   function load() {
     try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
     if (!state || !state.items) { state = fresh(); save(); }
+    // Fill in settings added after this browser first saved its data
+    state.settings = { ...JSON.parse(JSON.stringify(SEED_SETTINGS)), ...state.settings };
+    state.categories.forEach((c) => {
+      const seed = SEED_CATEGORIES.find((x) => x.id === c.id);
+      if (seed) Object.keys(seed).forEach((k) => { if (c[k] === undefined) c[k] = seed[k]; });
+    });
     rebase();
     return state;
   }
@@ -248,6 +260,19 @@
     const c = cat(catId);
     if (!c || c.schedule !== 'weekly') return true;
     return fromYmd(dateStr).getUTCDay() === (S().weeklyOrderDay + 1) % 7;
+  }
+  /** Rough singular for names with no "one item" set: "Rolls" → "Roll", "Pastries" → "Pastry". */
+  const singular = (s) => s.replace(/(\w+)$/, (w) => (/ies$/i.test(w) ? w.slice(0, -3) + 'y' : /(ch|sh|x|ss)es$/i.test(w) ? w.slice(0, -2) : /[^s]s$/i.test(w) ? w.slice(0, -1) : w));
+  /** The weekly special (first weekly category with items): its wording and photos for the website. */
+  function weeklyInfo() {
+    const c = state.categories.find((x) => x.schedule === 'weekly' && state.items.some((i) => i.cat === x.id));
+    if (!c) return null;
+    const items = state.items.filter((i) => i.cat === c.id);
+    const many = (c.short || '').trim() || c.name.replace(/^signature\s+/i, '').trim() || c.name;
+    const one = (c.one || '').trim() || singular(many);
+    const feature = items.find((i) => i.id === c.feature) || items.find((i) => i.tag) || items[0];
+    const heroItem = items.find((i) => i !== feature) || feature;
+    return { cat: c, items, many, one, blurb: (c.blurb || '').trim(), feature, heroItem };
   }
   const isSoldOut = (itemId, dateStr) => !!(dateStr && (state.soldOut[dateStr] || []).includes(itemId));
   /** Status of a calendar day for the booking calendar. */
@@ -299,12 +324,12 @@
     load, save, reset, IMG,
     imgOf: (it, w = 640) => (it && it.img ? (it.img.startsWith('http') ? it.img : IMG(it.img, w)) : ''),
     // dates
-    ymd, fromYmd, addDays, startOfDay, fmtDate, fmtHour, fmtTime, money, DAYS, MONTHS,
+    ymd, fromYmd, addDays, startOfDay, fmtDate, fmtHour, fmtHourShort, fmtTime, money, DAYS, MONTHS,
     // time
     now, getSim, setSim, applyPreset, SIM_PRESETS,
     // rules
     windowOpenNow, openProductionDate, nextOpening, closesAt, categoryAllowedOn, isSoldOut,
-    dayStatus, nextWeeklyWindow, isBlocked, cat,
+    dayStatus, nextWeeklyWindow, isBlocked, cat, weeklyInfo, singular,
     // mutations
     placeOrder, addSignup,
   };

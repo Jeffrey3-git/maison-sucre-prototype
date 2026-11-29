@@ -5,7 +5,7 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const { fmtDate, fmtHour, fmtTime, money } = MS;
+  const { fmtDate, fmtHour, fmtHourShort, fmtTime, money } = MS;
   const ICON = {
     plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
     minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
@@ -47,6 +47,96 @@
     return true;
   }
 
+  /* ---------------- Weekly menu (cinnamon rolls) helpers ---------------- */
+  // Weekly categories that actually have items; the first one is "the" weekly special.
+  const weeklyCats = () => MS.state.categories.filter((c) => c.schedule === 'weekly' && MS.state.items.some((i) => i.cat === c.id));
+  const weeklyItems = () => { const ids = weeklyCats().map((c) => c.id); return MS.state.items.filter((i) => ids.includes(i.cat)); };
+  const isWeeklyDate = (d) => !!d && weeklyCats().length > 0 && MS.fromYmd(d).getUTCDay() === (MS.state.settings.weeklyOrderDay + 1) % 7;
+  // Website wording for the weekly special, set in Admin → Categories (short name, one item, description).
+  const sentenceCase = (s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  function weeklyWords() {
+    const w = MS.weeklyInfo();
+    const many = w ? w.many : 'Weekly specials', one = w ? w.one : 'Weekly special';
+    return { many, one, manyLc: many.toLowerCase(), oneLc: one.toLowerCase(), manySc: sentenceCase(many), oneSc: sentenceCase(one), blurb: w ? w.blurb : '' };
+  }
+  // Weekly items whose names don't say what they are ("Biscoff") get the special's name added ("Biscoff Cinnamon Rolls").
+  function itemLabel(it) {
+    const c = MS.cat(it.cat);
+    if (!c || c.schedule !== 'weekly') return it.name;
+    const stem = (w) => w.toLowerCase().replace(/s$/, '');
+    const many = weeklyWords().many;
+    return it.name.split(/\s+/).some((w) => many.split(/\s+/).map(stem).includes(stem(w))) ? it.name : `${it.name} ${many}`;
+  }
+  // Photos of the weekly special follow its items: the hero's small photo and the feature-section photo.
+  function renderWeeklyPhotos() {
+    const w = MS.weeklyInfo(); if (!w) return;
+    const set = (img, it, width) => { if (!img || !it) return; const src = MS.imgOf(it, width); if (img.getAttribute('src') !== src) img.src = src; };
+    set($('#heroWeeklyImg'), w.heroItem, 500);
+    set($('#rollsImg'), w.feature, 1000);
+    const alt = `${itemLabel(w.feature)}, freshly baked`;
+    if ($('#rollsImg') && $('#rollsImg').alt !== alt) $('#rollsImg').alt = alt;
+  }
+
+  /* ---------------- Marquee (built from the menu) ---------------- */
+  function renderMarquee() {
+    const track = $('#marqueeTrack'); if (!track) return;
+    const label = (it) => itemLabel(it);
+    const groups = MS.state.categories.map((c) => ({ c, items: MS.state.items.filter((i) => i.cat === c.id) })).filter((g) => g.items.length);
+    const labels = [];
+    const rounds = Math.max(0, ...groups.map((g) => g.items.length));
+    for (let r = 0; r < rounds; r++) groups.forEach((g) => { if (g.items[r]) labels.push(label(g.items[r])); }); // mix categories
+    while (labels.length && labels.length < 8) labels.push(...labels.slice(0, 8 - labels.length)); // keep the strip full
+    const half = labels.map((l) => `<span>${esc(l)}</span><i>✦</i>`).join('');
+    const html = half + half; // two copies for a seamless loop
+    if (track.innerHTML !== html) { track.innerHTML = html; track.style.animationDuration = `${Math.max(38, labels.length * 4.75)}s`; }
+    $('.marquee').hidden = !labels.length;
+  }
+
+  /* ---------------- Settings-driven copy ---------------- */
+  // Elements marked data-s="key" get their text from settings/menu; data-s-bar timelines follow the window hours;
+  // data-weekly elements hide when there is no weekly menu.
+  const NUM_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+  const listJoin = (arr, last) => (arr.length < 2 ? arr.join('') : `${arr.slice(0, -1).join(', ')} ${last} ${arr[arr.length - 1]}`);
+  function renderCopy() {
+    const S = MS.state.settings, D = MS.DAYS;
+    const orderDay = D[S.weeklyOrderDay], weeklyDay = D[(S.weeklyOrderDay + 1) % 7];
+    const wNames = weeklyItems().map((i) => i.name), n = wNames.length;
+    const regular = MS.state.categories.filter((c) => c.schedule !== 'weekly' && MS.state.items.some((i) => i.cat === c.id)).map((c) => c.name);
+    const open = fmtHourShort(S.openHour), close = fmtHourShort(S.closeHour);
+    const W = weeklyWords();
+    const copy = {
+      'weekly-short': W.many, 'weekly-short-lc': W.manyLc, 'weekly-short-sc': W.manySc,
+      'weekly-one': W.one, 'weekly-one-lc': W.oneLc, 'weekly-one-sc': W.oneSc,
+      'weekly-blurb': W.blurb,
+      year: String(MS.now().getUTCFullYear()),
+      window: `${open}–${close}`,
+      'window-to': `${open} to ${close}`,
+      'window-long': `${fmtHour(S.openHour)} and ${fmtHour(S.closeHour)}`,
+      close,
+      'order-day': orderDay, 'order-days': orderDay + 's',
+      'weekly-day': weeklyDay, 'weekly-days': weeklyDay + 's',
+      'weekly-name': weeklyCats()[0]?.name || '',
+      'weekly-list': listJoin(wNames, '&'),
+      'weekly-flavours': `${NUM_WORDS[n] || n} flavour${n === 1 ? '' : 's'}: ${listJoin(wNames, 'and')}`,
+      'regular-cats': listJoin(regular, '&'),
+      launch: S.launchLabel ? `Opening ${S.launchLabel}` : 'Opening soon',
+    };
+    $$('[data-s]').forEach((el) => { const v = copy[el.dataset.s]; if (v != null && el.textContent !== v) el.textContent = v; });
+    $$('[data-s="weekly-blurb"]').forEach((el) => { el.hidden = !W.blurb; });
+    renderWeeklyPhotos();
+    // Spinning hero badge: "Maison Sucré · <badge text> · ", stretched to fit the circle (textLength in the HTML)
+    const badge = $('#heroBadgeText');
+    const badgeText = `MAISON SUCRÉ · ${(S.badgeText || '').trim() ? S.badgeText.trim() + ' · ' : ''}`.toUpperCase();
+    if (badge && badge.textContent !== badgeText) badge.textContent = badgeText;
+    const left = (S.openHour / 24) * 100, width = (Math.max(0, S.closeHour - S.openHour) / 24) * 100;
+    $$('[data-s-bar]').forEach((el) => { el.style.left = left + '%'; el.style.width = width + '%'; });
+    const hasWeekly = n > 0;
+    $$('[data-weekly]').forEach((el) => { el.hidden = !hasWeekly; });
+    const meta = $('meta[name="description"]');
+    if (meta) meta.content = `Pre-order fresh breakfast, juices, coffee, milkshakes${hasWeekly ? ` and our ${weeklyDay}-only signature ${W.manyLc}` : ''}. Order by ${close}, delivered the next day.`;
+    renderMarquee();
+  }
+
   /* ---------------- Status bar ---------------- */
   const hms = (ms) => {
     const t = Math.max(0, Math.floor(ms / 1000));
@@ -60,8 +150,8 @@
     if (od) {
       bar.classList.remove('is-closed');
       const left = MS.closesAt() - MS.now();
-      const rolls = MS.categoryAllowedOn('cinnamon', od);
-      txt.innerHTML = `${rolls ? 'Cinnamon Roll Friday! ' : ''}Pre-orders open for <strong>${fmtDate(od)}</strong> · closes in <strong>${hms(left)}</strong>`;
+      const rolls = isWeeklyDate(od);
+      txt.innerHTML = `${rolls ? `${esc(weeklyWords().one)} ${MS.DAYS[S.weeklyOrderDay]}! ` : ''}Pre-orders open for <strong>${fmtDate(od)}</strong> · closes in <strong>${hms(left)}</strong>`;
     } else {
       bar.classList.add('is-closed');
       if (S.paused) { txt.innerHTML = 'Online ordering is paused right now. Please check back soon.'; return; }
@@ -279,7 +369,7 @@
       const dt = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), d));
       const key = MS.ymd(dt);
       const st = MS.dayStatus(key);
-      const cls = ['cal__day', key === today ? 'is-today' : '', key === calPick ? 'is-sel' : '', dt.getUTCDay() === rollsDow && key > today ? 'is-rolls' : '', st.reason === 'blocked' ? 'is-blocked' : ''].join(' ');
+      const cls = ['cal__day', key === today ? 'is-today' : '', key === calPick ? 'is-sel' : '', weeklyCats().length && dt.getUTCDay() === rollsDow && key > today ? 'is-rolls' : '', st.reason === 'blocked' ? 'is-blocked' : ''].join(' ');
       cells += `<button class="${cls}" ${st.ok ? 'data-ok' : ''} data-day="${key}" title="${esc(st.label || (st.ok ? 'Open for ordering' : ''))}" ${st.reason === 'past' ? 'disabled' : ''}>${d}</button>`;
     }
     $('#cal').innerHTML = `
@@ -299,8 +389,8 @@
       if (!st.ok) { info.classList.add('cal__info--warn'); info.innerHTML = `<span class="ico">${ICON.lock}</span><span><b>${fmtDate(hoverKey)}</b>: ${esc(st.label || 'Not available')}</span>`; return; }
     }
     if (calPick) {
-      const rolls = MS.categoryAllowedOn('cinnamon', calPick);
-      info.innerHTML = `<span class="ico">${ICON.clock}</span><span>Ordering for <b>${fmtDate(calPick, { longMonth: true })}</b> closes <b>today at ${fmtHour(S.closeHour)}</b> (in ${hms(MS.closesAt() - MS.now())}).${rolls ? '<br/>★ It’s cinnamon roll day: signature rolls are available!' : ''}</span>`;
+      const rolls = isWeeklyDate(calPick);
+      info.innerHTML = `<span class="ico">${ICON.clock}</span><span>Ordering for <b>${fmtDate(calPick, { longMonth: true })}</b> closes <b>today at ${fmtHour(S.closeHour)}</b> (in ${hms(MS.closesAt() - MS.now())}).${rolls ? `<br/>★ It’s ${esc(weeklyWords().oneLc)} day: signature ${esc(weeklyWords().manyLc)} are available!` : ''}</span>`;
     } else if (!od) {
       info.classList.add('cal__info--warn');
       const nx = MS.nextOpening();
@@ -500,13 +590,14 @@
     const day = MS.DAYS[MS.state.settings.weeklyOrderDay];
     let target, note;
     if (!w) { target = MS.now(); note = 'Check back soon'; }
-    else if (w.isOpen) { target = w.close; note = `left to order for ${MS.DAYS[(MS.state.settings.weeklyOrderDay + 1) % 7]}. Rolls are open now!`; }
+    else if (w.isOpen) { target = w.close; note = `left to order for ${MS.DAYS[(MS.state.settings.weeklyOrderDay + 1) % 7]}. ${weeklyWords().manySc} are open now!`; }
     else { target = w.open; note = `until ${day} ordering opens (${fmtHour(MS.state.settings.openHour)})`; }
     let t = Math.max(0, Math.floor((target - MS.now()) / 1000));
     const vals = { d: Math.floor(t / 86400), h: Math.floor((t % 86400) / 3600), m: Math.floor((t % 3600) / 60), s: t % 60 };
     Object.entries(vals).forEach(([k, v]) => { const n = $(`[data-u="${k}"]`, el); const s = k === 'd' ? String(v) : String(v).padStart(2, '0'); if (n.textContent !== s) n.textContent = s; });
     $('#rollsNote').textContent = note;
-    $('#rollsCta').textContent = w && w.isOpen ? 'Order cinnamon rolls now' : 'See the cinnamon rolls';
+    const lc = weeklyWords().manyLc;
+    $('#rollsCta').textContent = w && w.isOpen ? `Order ${lc} now` : `See the ${lc}`;
   }
 
   /* ---------------- Contact ---------------- */
@@ -570,7 +661,7 @@
   /* ---------------- Render all ---------------- */
   function renderAll() {
     validateCartDate();
-    renderStatus(); renderContext(); renderChips(); renderMenu(); renderCartUI(); renderRolls(); renderContact(); renderProto(); renderProtoClock();
+    renderCopy(); renderStatus(); renderContext(); renderChips(); renderMenu(); renderCartUI(); renderRolls(); renderContact(); renderProto(); renderProtoClock();
   }
 
   /* ---------------- Events ---------------- */
@@ -630,7 +721,7 @@
     openDateModal();
   });
   $('#rollsCta').addEventListener('click', () => {
-    activeCat = 'cinnamon'; renderChips(); renderMenu();
+    activeCat = weeklyCats()[0]?.id || 'all'; renderChips(); renderMenu();
     document.getElementById('menu').scrollIntoView({ behavior: 'smooth' });
   });
   document.addEventListener('input', (e) => {
@@ -698,7 +789,7 @@
     renderStatus(); renderRolls(); renderProtoClock();
     if (openLayer && openLayer.id === 'dateModal') renderCalInfo();
     const od = openDate();
-    if (od !== lastOpen) { lastOpen = od; renderAll(); if (!od) toast('Ordering has closed for today. See you at 6am!', { warn: true }); else toast(`Ordering is now open for ${fmtDate(od)}!`); }
+    if (od !== lastOpen) { lastOpen = od; renderAll(); if (!od) toast(`Ordering has closed for today. See you at ${fmtHourShort(MS.state.settings.openHour)}!`, { warn: true }); else toast(`Ordering is now open for ${fmtDate(od)}!`); }
   }, 1000);
 
   // Boot

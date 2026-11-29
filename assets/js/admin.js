@@ -220,11 +220,22 @@
   };
 
   V.categories = () => `
-    <div class="a-head"><div><h1>Categories</h1><p>Rename categories and choose which ordering schedule each one follows.</p></div>
+    <div class="a-head"><div><h1>Categories</h1><p>Rename categories, choose which ordering schedule each one follows, and set how the weekly special is described on the website.</p></div>
       <div class="a-head__actions"><button class="btn btn--primary btn--sm" data-act="new-cat">${ICON.plus} Add category</button></div></div>
     <div class="a-card">
       ${st().categories.map((c) => {
-        const n = st().items.filter((i) => i.cat === c.id).length;
+        const items = st().items.filter((i) => i.cat === c.id);
+        const n = items.length;
+        const w = MS.weeklyInfo();
+        const isFeatured = w && w.cat.id === c.id;
+        const extra = c.schedule !== 'weekly' ? '' : `<div class="cat-extra">
+          <p class="cat-extra__title">Website wording${isFeatured ? '' : ' <small>(used once this category has items)</small>'}</p>
+          <div class="field"><label>Short name</label><input data-catf="short" data-cid="${c.id}" value="${esc(c.short || '')}" placeholder="e.g. Cinnamon Rolls" /></div>
+          <div class="field"><label>One item is called</label><input data-catf="one" data-cid="${c.id}" value="${esc(c.one || '')}" placeholder="e.g. Cinnamon Roll" /></div>
+          <div class="field"><label>Feature photo</label><select data-catf="feature" data-cid="${c.id}">${items.map((i) => `<option value="${i.id}" ${isFeatured && w.feature === i ? 'selected' : ''}>${esc(i.name)}</option>`).join('') || '<option value="">No items yet</option>'}</select></div>
+          <div class="field cat-extra__wide"><label>Feature description</label><textarea data-catf="blurb" data-cid="${c.id}" rows="2" placeholder="e.g. Hand-rolled, slow-proved and always worth the wait.">${esc(c.blurb || '')}</textarea></div>
+          <p class="cat-extra__hint">Used across the website, e.g. “${esc(isFeatured ? w.one : 'Cinnamon Roll')} ${MS.DAYS[(st().settings.weeklyOrderDay + 1) % 7]}s” and “See the ${esc((isFeatured ? w.many : 'Cinnamon Rolls').toLowerCase())}”.</p>
+        </div>`;
         return `<div class="cat-row">
           <div class="field"><label>Category name</label><input data-catname="${c.id}" value="${esc(c.name)}" /></div>
           <div class="field"><label>Ordering schedule</label><select data-catsched="${c.id}">
@@ -232,6 +243,7 @@
             <option value="weekly" ${c.schedule === 'weekly' ? 'selected' : ''}>Weekly · ${MS.DAYS[st().settings.weeklyOrderDay]}s for ${MS.DAYS[(st().settings.weeklyOrderDay + 1) % 7]}</option>
           </select></div>
           <div style="display:flex;align-items:center;gap:12px;padding-bottom:6px"><span class="badge badge--muted">${n} item${n !== 1 ? 's' : ''}</span>${n ? '' : `<button class="link-btn link-btn--danger" data-delcat="${c.id}">Delete</button>`}</div>
+          ${extra}
         </div>`;
       }).join('')}
     </div>`;
@@ -266,7 +278,7 @@
             <div class="field"><label>Window opens (day before)</label><select id="sOpen">${hours.map((h) => `<option value="${h}" ${h === S.openHour ? 'selected' : ''}>${fmtHour(h)}</option>`).join('')}</select></div>
             <div class="field"><label>Window closes</label><select id="sClose">${hours.map((h) => `<option value="${h}" ${h === S.closeHour ? 'selected' : ''}>${fmtHour(h)}</option>`).join('')}</select></div>
           </div>
-          <div class="field" style="margin-top:14px"><label>Weekly menu (Cinnamon Rolls) ordering day</label><select id="sWeekly">${MS.DAYS.map((d, i) => `<option value="${i}" ${i === S.weeklyOrderDay ? 'selected' : ''}>${d} → delivered ${MS.DAYS[(i + 1) % 7]}</option>`).join('')}</select></div>
+          <div class="field" style="margin-top:14px"><label>Weekly menu${(() => { const w = st().categories.find((c) => c.schedule === 'weekly'); return w ? ` (${esc(w.name)})` : ''; })()} ordering day</label><select id="sWeekly">${MS.DAYS.map((d, i) => `<option value="${i}" ${i === S.weeklyOrderDay ? 'selected' : ''}>${d} → delivered ${MS.DAYS[(i + 1) % 7]}</option>`).join('')}</select></div>
         </div>
 
         <div class="a-card"><h2>Closed dates</h2><p class="a-card__sub">Block production dates when the kitchen is closed (holidays, rest days).</p>
@@ -285,6 +297,13 @@
             <div class="field"><label>WhatsApp</label><input data-contact="whatsapp" value="${esc(S.contact.whatsapp)}" placeholder="+233 24 000 0000" /></div>
             <div class="field"><label>Instagram</label><input data-contact="instagram" value="${esc(S.contact.instagram)}" placeholder="@maisonsucre" /></div>
             <div class="field"><label>TikTok</label><input data-contact="tiktok" value="${esc(S.contact.tiktok)}" placeholder="@maisonsucre" /></div>
+          </div>
+        </div>
+
+        <div class="a-card"><h2>Website text</h2><p class="a-card__sub">Short pieces of wording shown on the home page.</p>
+          <div class="field-row">
+            <div class="field"><label for="sLaunch">Launch date</label><input id="sLaunch" value="${esc(S.launchLabel || '')}" placeholder="e.g. January 2027 or 15 January" /><small style="color:var(--ink-soft);font-size:.76rem">Shown as “Opening …”. Leave blank to show “Opening soon”.</small></div>
+            <div class="field"><label for="sBadge">Spinning badge</label><input id="sBadge" maxlength="40" value="${esc(S.badgeText || '')}" placeholder="e.g. Fresh every morning · Made with love" /><small style="color:var(--ink-soft);font-size:.76rem">Shown after “Maison Sucré ·” in the circle on the home page. Up to 40 characters.</small></div>
           </div>
         </div>
 
@@ -433,7 +452,8 @@
       const it = st().items.find((i) => i.id === d.soldout);
       return toast(`${esc(it.name)} ${t.checked ? 'sold out' : 'available again'} for ${fmtDate(date, { short: true })}`);
     }
-    if (d.catsched) { MS.cat(d.catsched).schedule = t.value; MS.save(); return toast('Schedule updated'); }
+    if (d.catsched) { MS.cat(d.catsched).schedule = t.value; MS.save(); render(true); return toast('Schedule updated'); }
+    if (d.catf) { MS.cat(d.cid)[d.catf] = t.value.trim(); MS.save(); render(true); return toast('Website wording updated ✓'); }
     if (d.catname) { const v = t.value.trim(); if (v) { MS.cat(d.catname).name = v; MS.save(); toast('Category renamed'); } return; }
     if (t.id === 'sPaused') { draft.paused = !t.checked; return render(true); }
     if (t.id === 'sOpen') { draft.openHour = Number(t.value); return render(true); }
@@ -442,6 +462,8 @@
     if (d.zname !== undefined) { draft.zones[d.zname].name = t.value; return render(true); }
     if (d.zfee !== undefined) { draft.zones[d.zfee].fee = Number(t.value) || 0; return render(true); }
     if (d.contact) { draft.contact[d.contact] = t.value.trim(); return render(true); }
+    if (t.id === 'sLaunch') { draft.launchLabel = t.value.trim(); return render(true); }
+    if (t.id === 'sBadge') { draft.badgeText = t.value.trim(); return render(true); }
   });
   document.addEventListener('input', (e) => {
     if (e.target.id === 'fQ') { ui.q = e.target.value; render(true); }
@@ -488,6 +510,10 @@
   });
   addEventListener('sim:change', () => { if (!$('#app').hidden) render(true); });
   setInterval(() => { if (!$('#app').hidden) renderSideStatus(); }, 1000);
+
+  // Login photo follows the weekly special's feature photo
+  const wk = MS.weeklyInfo();
+  if (wk && wk.feature) $('#loginImg').src = imgSrc(wk.feature, 1200);
 
   if (authed()) showApp();
 })();

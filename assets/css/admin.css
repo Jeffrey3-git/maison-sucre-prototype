@@ -173,6 +173,13 @@ body.admin { background: #F8EEE0; }
 
 .cat-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; padding: 16px 0; border-bottom: 1px solid var(--line-2); }
 @media (max-width: 640px) { .cat-row { grid-template-columns: 1fr; } }
+.cat-extra { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 14px; border-radius: 14px; background: var(--cream); }
+.cat-extra__title { grid-column: 1 / -1; margin: 0; font-weight: 800; font-size: .86rem; color: var(--cocoa); }
+.cat-extra__title small { font-weight: 500; color: var(--ink-soft); }
+.cat-extra__wide { grid-column: 1 / -1; }
+.cat-extra__hint { grid-column: 1 / -1; margin: 0; font-size: .78rem; color: var(--ink-soft); }
+.cat-row .cat-extra .field input, .cat-row .cat-extra .field select, .cat-row .cat-extra .field textarea { background: var(--paper); padding: 11px 14px; font-size: .92rem; }
+@media (max-width: 640px) { .cat-extra { grid-template-columns: 1fr; } }
 .cat-row .field input, .cat-row .field select, .set .field input, .set .field select { background: var(--cream); padding: 11px 14px; font-size: .92rem; }
 
 /* Settings */
