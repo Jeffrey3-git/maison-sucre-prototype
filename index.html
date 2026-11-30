@@ -46,6 +46,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
           <span id="navDateText">Pick a date</span>
         </button>
+        <button class="acct-btn" id="acctBtn" type="button" aria-label="Log in">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+          <span id="acctBtnText">Log in</span>
+        </button>
         <button class="cart-btn" id="cartBtn" type="button" aria-label="Open cart">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
           <span class="cart-btn__count" id="cartCount">0</span>
@@ -60,6 +64,7 @@
     <a href="#menu">Menu</a>
     <a href="#how">How it works</a>
     <a href="#plans" data-plans>Monthly plans</a>
+    <a href="#" data-action="account">My plan / Log in</a>
     <a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a>
     <a href="#reviews">Reviews</a>
     <a href="#launch">Launch list</a>
@@ -169,7 +174,7 @@
         <div class="schedule reveal">
           <div class="schedule__card">
             <div class="schedule__top">
-              <span class="pill">Every day</span>
+              <span class="pill" data-s="open-days">Every day</span>
               <h3>Regular menu</h3>
               <p data-s="regular-cats">Breakfast, Juices, Coffee &amp; Milkshakes</p>
             </div>
@@ -206,6 +211,7 @@
           <div class="menu__context" id="menuContext"></div>
         </div>
 
+        <div class="zone-offers" id="zoneOffers" hidden></div>
         <div class="chips" id="chips" role="tablist" aria-label="Menu categories"></div>
         <div class="menu__grid" id="menuGrid"></div>
         <p class="menu__footnote">Prices and photos shown are samples for this preview. Final prices and photography will be added before launch.</p>
@@ -221,6 +227,7 @@
           <p class="section__lead">Subscribe once and we’ll deliver on your plan’s days for the whole month, for less than ordering day by day.</p>
         </div>
         <div class="plans__grid" id="plansGrid"></div>
+        <p class="plans__manage" id="plansManage"></p>
       </div>
     </section>
 
@@ -317,7 +324,7 @@
       </div>
       <div class="footer__cols">
         <div><h4>Order</h4><a href="#menu">Menu</a><a href="#plans" data-plans>Monthly plans</a><a href="#how">How it works</a><a href="#rolls" data-weekly data-s="weekly-short">Cinnamon Rolls</a></div>
-        <div><h4>Hours</h4><p>Pre-orders <span data-s="window">6am–6pm</span><br />Delivery next day<br />All times Ghana (GMT)</p></div>
+        <div><h4>Hours</h4><p>Pre-orders <span data-s="window">6am–6pm</span><br />Delivery next day<br /><span data-s="closed-line">Closed Sundays</span><br />All times Ghana (GMT)</p></div>
         <div><h4>Stay close</h4><a href="#reviews">Reviews</a><a href="#launch">Launch list</a><a href="#contact">Contact</a></div>
       </div>
     </div>
@@ -365,6 +372,14 @@
       </div>
       <div class="cal__info" id="calInfo"></div>
       <button class="btn btn--primary btn--lg btn--block" id="dateConfirm" type="button" disabled>Continue to menu</button>
+    </div>
+  </div>
+
+  <!-- Account modal (log in with phone + code, My plan) -->
+  <div class="modal" id="acctModal" role="dialog" aria-modal="true" aria-labelledby="acctTitle" aria-hidden="true">
+    <div class="modal__card">
+      <button class="icon-btn modal__x" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <div id="acctBody"></div>
     </div>
   </div>
 

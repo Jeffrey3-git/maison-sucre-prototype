@@ -239,7 +239,7 @@
           </div>
           <div class="a-card"><h2>Deliveries</h2><p class="a-card__sub">${orders.length + subs.length} drop-offs</p>
             <div class="tbl-wrap"><table class="tbl"><tbody>${orders.map((o) => `<tr data-order="${o.id}"><td><strong>${esc(o.customer.name)}</strong><small>${esc(o.customer.address)}</small></td><td><small>${esc(o.customer.zone)}</small>${esc(o.customer.phone)}</td><td class="r">${badge(o.status)}</td></tr>`).join('')}
-              ${subs.map((s) => `<tr data-sub="${s.id}"><td><strong>${esc(s.customer.name)}</strong><small>${esc(s.customer.address)}</small></td><td><small>${esc(s.customer.zone)}</small>${esc(s.customer.phone)}</td><td class="r"><span class="badge badge--plan">Plan · ${esc(s.number)}</span></td></tr>`).join('')}</tbody></table></div>
+              ${subs.map((s) => `<tr data-sub="${s.id}" data-date="${d}"><td><strong>${esc(s.customer.name)}</strong><small>${esc(s.customer.address)}</small><small><span class="badge badge--plan" style="margin-top:4px">Plan · ${esc(s.number)}</span></small></td><td><small>${esc(s.customer.zone)}</small>${esc(s.customer.phone)}</td><td class="r">${dBadge(MS.deliveryStatus(s, d))}</td></tr>`).join('')}</tbody></table></div>
           </div>
         </div>
       </div>`;
@@ -380,13 +380,18 @@
           <div class="field" style="margin-top:14px"><label>Weekly menu${(() => { const w = st().categories.find((c) => c.schedule === 'weekly'); return w ? ` (${esc(w.name)})` : ''; })()} ordering day</label><select id="sWeekly">${MS.DAYS.map((d, i) => `<option value="${i}" ${i === S.weeklyOrderDay ? 'selected' : ''}>${d} → delivered ${MS.DAYS[(i + 1) % 7]}</option>`).join('')}</select></div>
         </div>
 
-        <div class="a-card"><h2>Closed dates</h2><p class="a-card__sub">Block production dates when the kitchen is closed (holidays, rest days).</p>
+        <div class="a-card"><h2>Closed every week</h2><p class="a-card__sub">Days the kitchen is always closed. No orders or plan deliveries are taken for these days.</p>
+          <div class="day-pick">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label><input type="checkbox" data-closedday="${d}" ${(S.closedDays || []).includes(d) ? 'checked' : ''} /><span>${MS.DAYS[d].slice(0, 3)}</span></label>`).join('')}</div>
+        </div>
+
+        <div class="a-card"><h2>Closed dates</h2><p class="a-card__sub">Block single production dates when the kitchen is closed (holidays, rest days).</p>
           <div class="toolbar" style="margin-bottom:12px"><input type="date" id="sBlockDate" min="${MS.ymd(MS.now())}" /><button class="btn btn--ghost btn--sm" id="sBlockAdd">${ICON.plus} Block date</button></div>
           <div class="chips-sm">${S.blockedDates.length ? S.blockedDates.slice().sort().map((d) => `<span class="chip-sm">${fmtDate(d)}<button data-unblock="${d}" aria-label="Unblock">${ICON.x}</button></span>`).join('') : '<span class="a-card__sub" style="margin:0">No closed dates.</span>'}</div>
         </div>
 
-        <div class="a-card"><h2>Delivery areas &amp; fees</h2><p class="a-card__sub">Customers pick their area at checkout and the fee is added to their total.</p>
-          ${S.zones.map((z, i) => `<div class="zone-row"><input data-zname="${i}" value="${esc(z.name)}" aria-label="Area name" /><div class="money-in"><input data-zfee="${i}" type="number" min="0" value="${z.fee}" aria-label="Fee" /></div><button class="icon-btn" data-zdel="${i}" aria-label="Remove area">${ICON.x}</button></div>`).join('')}
+        <div class="a-card"><h2>Delivery areas &amp; fees</h2><p class="a-card__sub">Customers pick their area at checkout and the fee is added to their total. Add an offer fee to discount an area: the website shows the regular fee crossed out (0 = free delivery).</p>
+          <div class="zone-row zone-row--head"><span>Area</span><span>Fee</span><span>Offer fee</span><span></span></div>
+          ${S.zones.map((z, i) => `<div class="zone-row"><input data-zname="${i}" value="${esc(z.name)}" aria-label="Area name" /><div class="money-in"><input data-zfee="${i}" type="number" min="0" value="${z.fee}" aria-label="Fee" /></div><div class="money-in ${MS.zoneHasOffer(z) ? 'is-offer' : ''}"><input data-zoffer="${i}" type="number" min="0" value="${z.offerFee ?? ''}" placeholder="None" aria-label="Offer fee (optional)" /></div><button class="icon-btn" data-zdel="${i}" aria-label="Remove area">${ICON.x}</button></div>`).join('')}
           <button class="link-btn" id="zAdd">+ Add delivery area</button>
         </div>
 
@@ -458,9 +463,25 @@
     $('#scrim').classList.add('is-on');
   }
   /* ---------------- Subscription drawer & plan modal ---------------- */
-  function openSubDrawer(id) {
+  const DSTATUS_CLS = { New: 'new', Preparing: 'preparing', 'Out for delivery': 'out', Delivered: 'delivered', Skipped: 'skipped' };
+  const dBadge = (st) => `<span class="badge badge--${DSTATUS_CLS[st]}">${st === 'Skipped' ? 'Skipped by customer' : st}</span>`;
+  function openSubDrawer(id, focusDate) {
     const s = st().subscriptions.find((x) => x.id === id); if (!s) return;
     const today = MS.ymd(MS.now()), nx = nextDelivery(s), status = subStatus(s);
+    // The delivery being tracked: the one asked for, else today's, else the next one
+    const focus = focusDate && s.dates.includes(focusDate) ? focusDate : s.dates.includes(today) ? today : nx || s.dates[s.dates.length - 1];
+    const fst = focus ? MS.deliveryStatus(s, focus) : null, fi = MS.DELIVERY_STATUSES.indexOf(fst);
+    const skipped = MS.skippedCount(s), credit = skipped * (s.perDelivery + s.deliveryFee);
+    const later = st().subscriptions.find((x) => x !== s && MS.normPhone(x.customer.phone) === MS.normPhone(s.customer.phone) && x.month > s.month && x.status === 'Active');
+    const trackHTML = !focus || s.status === 'Cancelled' ? '' : `
+        <div class="od-sec"><h4>Track a delivery</h4><div class="d-focus">
+          <div class="d-focus__head"><span>${fmtDate(focus, { longMonth: true })}${focus === today ? ' · today' : ''}</span>${dBadge(fst)}</div>
+          ${fst === 'Skipped'
+            ? `<p class="a-card__sub" style="margin:0">The customer skipped this day. It is not on the production list, and its value is credit on their next month.</p><button class="btn btn--ghost btn--sm" data-askip="${s.id}|${focus}|0">Put this delivery back</button>`
+            : `<div class="flow">${MS.DELIVERY_STATUSES.map((x, i) => `<button data-dstatus="${x}" data-sid="${s.id}" data-sdate="${focus}" class="${i < fi ? 'is-done' : i === fi ? 'is-cur' : ''}">${x}</button>`).join('')}</div>
+               ${fi < 3 ? `<button class="btn btn--primary btn--block" data-dstatus="${MS.DELIVERY_STATUSES[fi + 1]}" data-sid="${s.id}" data-sdate="${focus}">Move to “${MS.DELIVERY_STATUSES[fi + 1]}” →</button>` : '<p class="a-card__sub" style="margin:0;text-align:center">✓ Delivered</p>'}
+               ${fst === 'New' && focus > today ? `<button class="link-btn link-btn--danger" data-askip="${s.id}|${focus}|1">Skip this day for the customer</button>` : ''}`}
+        </div></div>`;
     $('#aDrawer').innerHTML = `
       <div class="drawer__head"><div><h3>${s.number}</h3><div style="margin-top:6px;display:flex;gap:8px;align-items:center">${subBadge(s)}<span class="badge badge--paid">Paid · ${esc(s.payment.method)}</span></div></div><button class="icon-btn" data-close aria-label="Close">${ICON.x}</button></div>
       <div class="drawer__body">
@@ -470,8 +491,9 @@
           <span>Days</span><span>${MS.fmtDays(s.days)}</span>
           <span>Next delivery</span><span>${nx && status === 'Active' ? `<strong>${fmtDate(nx, { longMonth: true })}</strong>` : '—'}</span>
         </div></div>
-        <div class="od-sec"><h4>Deliveries (${s.deliveries})</h4>
-          <div class="sub-dates sub-dates--left">${s.dates.map((d) => `<span class="${d < today ? 'is-past' : d === nx ? 'is-next' : ''}">${fmtDate(d, { short: true })}</span>`).join('')}</div>
+        ${trackHTML}
+        <div class="od-sec"><h4>All deliveries (${s.deliveries}${skipped ? ` · ${skipped} skipped` : ''})</h4>
+          <div class="d-list">${s.dates.map((d) => `<button class="d-row ${d === focus ? 'is-focus' : ''} ${d < today ? 'is-past' : ''}" data-subfocus="${s.id}|${d}"><span>${fmtDate(d, { short: true })}${d === today ? ' · today' : ''}</span>${dBadge(MS.deliveryStatus(s, d))}</button>`).join('')}</div>
         </div>
         ${s.note ? `<div class="od-sec"><h4>Special message</h4><div class="od-note">“${esc(s.note)}”</div></div>` : ''}
         <div class="od-sec"><h4>Each delivery</h4><div class="od-items">${s.items.map((x) => `<div><span>${x.qty} × ${esc(x.name)}</span><span>${money(x.qty * x.price)}</span></div>`).join('')}
@@ -480,7 +502,10 @@
         <div class="od-sec"><h4>Payment</h4><div class="od-items">
           <div><span>Food · ${s.deliveries} × ${money(s.perDelivery)}</span><span>${money(s.deliveries * s.perDelivery)}</span></div>
           <div><span style="color:var(--ink-soft)">Delivery · ${s.deliveries} × ${money(s.deliveryFee)} (${esc(s.customer.zone)})</span><span>${money(s.deliveries * s.deliveryFee)}</span></div>
-          <div style="border:0;font-weight:800;font-size:1.05rem"><span>Total paid</span><span>${money(s.total)}</span></div></div></div>
+          ${s.creditApplied ? `<div><span style="color:var(--ink-soft)">Credit from earlier skipped days</span><span>−${money(s.creditApplied)}</span></div>` : ''}
+          <div style="border:0;font-weight:800;font-size:1.05rem"><span>Total paid</span><span>${money(s.amountPaid ?? s.total)}</span></div></div>
+          ${credit ? `<p class="a-card__sub" style="margin:8px 0 0">${skipped} skipped day${skipped > 1 ? 's' : ''} = ${money(credit)} credit, taken off the customer’s next month.</p>` : ''}
+          <p class="a-card__sub" style="margin:6px 0 0">${later ? `Renewed: ${later.number} for ${MS.monthLabel(later.month)} ✓` : 'Not renewed for next month yet. Customers pay manually each month.'}</p></div>
         <div class="od-sec"><h4>Customer</h4><div class="od-kv">
           <span>Name</span><span>${esc(s.customer.name)}</span>
           <span>Phone</span><span><a href="tel:${esc(s.customer.phone)}" style="color:var(--caramel);font-weight:700">${esc(s.customer.phone)}</a></span>
@@ -599,7 +624,18 @@
     const d = t.dataset;
     if (t.hasAttribute('data-close')) return closeAll();
     if (d.order && t.tagName === 'TR') return openOrder(d.order);
-    if (d.sub && t.tagName === 'TR') return openSubDrawer(d.sub);
+    if (d.sub && t.tagName === 'TR') return openSubDrawer(d.sub, d.date);
+    if (d.subfocus) { const [sid, date] = d.subfocus.split('|'); return openSubDrawer(sid, date); }
+    if (d.dstatus) {
+      MS.setDeliveryStatus(d.sid, d.sdate, d.dstatus); openSubDrawer(d.sid, d.sdate); render(true);
+      const s = st().subscriptions.find((x) => x.id === d.sid);
+      return toast(`${s.number} · ${fmtDate(d.sdate, { short: true })} → ${d.dstatus}`);
+    }
+    if (d.askip) {
+      const [sid, date, on] = d.askip.split('|');
+      MS.setSkipped(sid, date, on === '1'); openSubDrawer(sid, date); render(true);
+      return toast(on === '1' ? `Skipped ${fmtDate(date, { short: true })} for the customer` : `${fmtDate(date, { short: true })} is back on`);
+    }
     if (d.subtab) { ui.subTab = d.subtab; return render(); }
     if (d.planedit) return openPlanModal(d.planedit);
     if (d.act === 'new-plan') return openPlanModal(null);
@@ -688,6 +724,18 @@
     if (t.id === 'sWeekly') { draft.weeklyOrderDay = Number(t.value); return render(true); }
     if (d.zname !== undefined) { draft.zones[d.zname].name = t.value; return render(true); }
     if (d.zfee !== undefined) { draft.zones[d.zfee].fee = Number(t.value) || 0; return render(true); }
+    if (d.zoffer !== undefined) {
+      const z = draft.zones[d.zoffer];
+      z.offerFee = t.value === '' ? null : Math.max(0, Number(t.value) || 0);
+      if (z.offerFee !== null && z.offerFee >= z.fee) toast('The offer fee must be lower than the regular fee', { warn: true });
+      return render(true);
+    }
+    if (d.closedday !== undefined) {
+      const day = Number(d.closedday), set = new Set(draft.closedDays || []);
+      t.checked ? set.add(day) : set.delete(day);
+      draft.closedDays = [...set].sort();
+      return render(true);
+    }
     if (d.contact) { draft.contact[d.contact] = t.value.trim(); return render(true); }
     if (t.id === 'sLaunch') { draft.launchLabel = t.value.trim(); return render(true); }
     if (t.id === 'sBadge') { draft.badgeText = t.value.trim(); return render(true); }

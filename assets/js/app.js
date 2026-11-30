@@ -17,7 +17,15 @@
     right: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
     shield: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>',
     star: '<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3z"/></svg>',
+    truck: '<svg viewBox="0 0 24 24"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
   };
+  /** Delivery-area offers shown above the menu, e.g. "Legon / UG Campus GH₵ 10 (was GH₵ 20)". */
+  function renderZoneOffers() {
+    const el = $('#zoneOffers'); if (!el) return;
+    const zs = MS.state.settings.zones.filter(MS.zoneHasOffer);
+    el.hidden = !zs.length;
+    el.innerHTML = zs.length ? `${ICON.truck}<span><b>Delivery offer:</b> ${zs.map((z) => `${esc(z.name)} ${MS.zoneFee(z) === 0 ? '<b>free</b>' : `<b>${money(MS.zoneFee(z))}</b>`} <s>${money(z.fee)}</s>`).join(' · ')}</span>` : '';
+  }
 
   /* ---------------- Cart (per-browser) ---------------- */
   const CART_KEY = 'maisonSucre.proto.cart';
@@ -128,6 +136,8 @@
       'weekly-flavours': `${NUM_WORDS[n] || n} flavour${n === 1 ? '' : 's'}: ${listJoin(wNames, 'and')}`,
       'regular-cats': listJoin(regular, '&'),
       launch: S.launchLabel ? `Opening ${S.launchLabel}` : 'Opening soon',
+      'open-days': (S.closedDays || []).length ? MS.fmtDays([0, 1, 2, 3, 4, 5, 6].filter((d) => !S.closedDays.includes(d))) : 'Every day',
+      'closed-line': (S.closedDays || []).length ? `Closed ${MS.fmtDays(S.closedDays)}` : 'Open every day',
     };
     $$('[data-s]').forEach((el) => { const v = copy[el.dataset.s]; if (v != null && el.textContent !== v) el.textContent = v; });
     $$('[data-s="weekly-blurb"]').forEach((el) => { el.hidden = !W.blurb; });
@@ -460,18 +470,21 @@
     });
   }
   const zone = () => MS.state.settings.zones.find((z) => z.id === co.details.zone);
+  /** Area fee for dropdowns: "GH₵ 10 (was GH₵ 20)", "Free delivery (was GH₵ 20)" or "GH₵ 25". */
+  const zoneLabel = (z, suffix = '') => (MS.zoneHasOffer(z) ? `${MS.zoneFee(z) === 0 ? 'Free delivery' : money(MS.zoneFee(z)) + suffix} (was ${money(z.fee)})` : money(z.fee) + suffix);
   function summaryHTML(withItems = true, order) {
     const lines = order ? order.items.map((x) => ({ name: x.name, qty: x.qty, price: x.price, regular: x.regular || x.price })) : cartLines().map((l) => ({ name: l.it.name, qty: l.qty, price: l.price, regular: l.regular }));
     const sub = lines.reduce((s, l) => s + l.qty * l.price, 0);
     const saved = lines.reduce((s, l) => s + l.qty * (l.regular - l.price), 0);
-    const fee = order ? order.deliveryFee : zone() ? zone().fee : null;
+    const fee = order ? order.deliveryFee : zone() ? MS.zoneFee(zone()) : null;
+    const regFee = order ? (order.regularDeliveryFee || order.deliveryFee) : zone() ? zone().fee : null;
     return `<div class="summary">
       ${withItems ? `<div class="summary__items">${lines.map((l) => `<div><span>${l.qty} × ${esc(l.name)}</span><span>${money(l.qty * l.price)}</span></div>`).join('')}</div>` : ''}
       <div class="summary__row"><span>Delivery date</span><strong>${fmtDate(order ? order.productionDate : cart.date, { longMonth: true })}</strong></div>
       ${(order ? order.note : cart.note) ? `<div class="summary__row"><span>Message</span><span style="text-align:right">“${esc(order ? order.note : cart.note)}”</span></div>` : ''}
       <div class="summary__row"><span>Subtotal</span><span>${money(sub)}</span></div>
       ${saved > 0 ? `<div class="summary__row saving"><span>Special offers</span><span>You saved ${money(saved)}</span></div>` : ''}
-      <div class="summary__row"><span>Delivery${zone() || order ? ` · ${esc(order ? order.customer.zone : zone().name)}` : ''}</span><span>${fee == null ? 'Select area' : money(fee)}</span></div>
+      <div class="summary__row"><span>Delivery${zone() || order ? ` · ${esc(order ? order.customer.zone : zone().name)}` : ''}</span><span>${fee == null ? 'Select area' : `${regFee > fee ? `<s class="was">${money(regFee)}</s> ` : ''}${fee === 0 ? 'Free' : money(fee)}`}</span></div>
       <div class="summary__row" style="font-size:1.1rem;padding-top:8px;border-top:1px dashed var(--line)"><span style="color:var(--cocoa);font-weight:800">Total</span><strong>${money(sub + (fee || 0))}</strong></div>
     </div>`;
   }
@@ -490,7 +503,7 @@
             <div class="field"><label for="dPhone">Phone number</label><input id="dPhone" name="phone" inputmode="tel" autocomplete="tel" value="${esc(d.phone)}" placeholder="024 000 0000" /></div>
           </div>
           <div class="field"><label for="dZone">Delivery area</label>
-            <select id="dZone" name="zone"><option value="">Select your area…</option>${S.zones.map((z) => `<option value="${z.id}" ${z.id === d.zone ? 'selected' : ''}>${esc(z.name)} · ${money(z.fee)}</option>`).join('')}</select>
+            <select id="dZone" name="zone"><option value="">Select your area…</option>${S.zones.map((z) => `<option value="${z.id}" ${z.id === d.zone ? 'selected' : ''}>${esc(z.name)} · ${zoneLabel(z)}</option>`).join('')}</select>
           </div>
           <div class="field"><label for="dAddr">Delivery address</label><input id="dAddr" name="address" autocomplete="street-address" value="${esc(d.address)}" placeholder="House number, street or hall & room" /></div>
           <div class="field"><label for="dLand">Landmark <span style="font-weight:500;color:var(--ink-soft)">(optional)</span></label><input id="dLand" name="landmark" value="${esc(d.landmark)}" placeholder="e.g. opposite the Shell station" /></div>
@@ -501,7 +514,7 @@
       return;
     }
     if (co.step === 'pay') {
-      const total = cartSubtotal() + (zone() ? zone().fee : 0);
+      const total = cartSubtotal() + MS.zoneFee(zone());
       if (!co.momo) co.momo = co.details.phone;
       body.innerHTML = `<div class="co-step">
         <h3>Payment</h3>
@@ -532,7 +545,7 @@
     }
     if (co.step === 'processing') {
       body.innerHTML = co.pay === 'momo'
-        ? `<div class="co-step processing"><div class="phone"><span>Approve ${money(cartSubtotal() + zone().fee)} to Maison Sucré?</span></div><h3 style="padding:0">Check your phone</h3><p>We’ve sent a payment prompt to <b>${esc(co.momo)}</b>. Enter your ${esc(co.network)} MoMo PIN to approve.</p><div class="spinner"></div></div>`
+        ? `<div class="co-step processing"><div class="phone"><span>Approve ${money(cartSubtotal() + MS.zoneFee(zone()))} to Maison Sucré?</span></div><h3 style="padding:0">Check your phone</h3><p>We’ve sent a payment prompt to <b>${esc(co.momo)}</b>. Enter your ${esc(co.network)} MoMo PIN to approve.</p><div class="spinner"></div></div>`
         : `<div class="co-step processing"><div class="spinner"></div><h3 style="padding:0">Processing payment…</h3><p>Please don’t close this window.</p></div>`;
       return;
     }
@@ -627,9 +640,17 @@
   const deliveriesTxt = (n) => `${n} deliver${n === 1 ? 'y' : 'ies'}`;
   const activePlans = () => MS.state.plans.filter((p) => p.active && MS.planItems(p).length);
   const subPlan = () => MS.state.plans.find((p) => p.id === sub.planId);
+  /** Default month to offer: the earliest one that starts in its first week (a near-full month), else the last. */
+  const defaultMonth = (opts) => (opts.find((o) => Number(o.dates[0].slice(8)) <= 7) || opts[opts.length - 1]);
+  /** Months this customer can still buy (not already subscribed for that month). */
+  const availableMonths = (p) => MS.subMonthOptions(p).filter((o) => !account || !MS.subsOfPhone(account.phone).some((s) => s.status === 'Active' && s.planId === p.id && s.month === o.month));
   function renderPlans() {
     const plans = activePlans();
     $$('[data-plans]').forEach((el) => { el.hidden = !plans.length; });
+    $('#plansGrid').classList.toggle('plans__grid--single', plans.length === 1);
+    $('#plansManage').innerHTML = account
+      ? `Signed in as ${esc(account.phone)} · <button class="link" data-action="account">Manage my plan</button>`
+      : `Already subscribed? <button class="link" data-action="account">Log in to manage your plan</button>`;
     $('#plansGrid').innerHTML = plans.map((p) => {
       const items = MS.planItems(p), regular = MS.itemsBase(items), per = MS.planPrice(items, p.discountPct);
       const opts = MS.subMonthOptions(p), show = opts[opts.length - 1]; // the fullest month on offer
@@ -654,8 +675,10 @@
     const items = MS.planItems(p), regular = MS.itemsBase(items), per = MS.planPrice(items, p.discountPct);
     const n = opt ? opt.dates.length : 0;
     const zone = MS.state.settings.zones.find((z) => z.id === co.details.zone);
-    const fee = zone ? zone.fee : null;
-    return { p, opt, items, regular, per, n, zone, fee, food: n * per, saved: n * (regular - per), total: n * (per + (fee || 0)) };
+    const fee = zone ? MS.zoneFee(zone) : null;
+    const total = n * (per + (fee || 0));
+    const credit = account ? Math.min(MS.creditFor(account.phone), total) : 0;
+    return { p, opt, items, regular, per, n, zone, fee, food: n * per, saved: n * (regular - per), total, credit, pay: total - credit };
   }
   function subSummaryHTML(q) {
     return `<div class="summary">
@@ -664,15 +687,21 @@
       <div class="summary__row"><span>Per delivery</span><span>${q.per < q.regular ? `<s class="was">${money(q.regular)}</s> ` : ''}${money(q.per)}</span></div>
       <div class="summary__row"><span>Food (${q.n} × ${money(q.per)})</span><span>${money(q.food)}</span></div>
       ${q.saved > 0 ? `<div class="summary__row saving"><span>Plan discount</span><span>You save ${money(q.saved)}</span></div>` : ''}
-      <div class="summary__row"><span>Delivery${q.zone ? ` · ${esc(q.zone.name)}` : ''}</span><span>${q.fee == null ? 'Select area' : `${q.n} × ${money(q.fee)} = ${money(q.n * q.fee)}`}</span></div>
-      <div class="summary__row" style="font-size:1.1rem;padding-top:8px;border-top:1px dashed var(--line)"><span style="color:var(--cocoa);font-weight:800">Total for the month</span><strong>${money(q.total)}</strong></div>
+      <div class="summary__row"><span>Delivery${q.zone ? ` · ${esc(q.zone.name)}` : ''}</span><span>${q.fee == null ? 'Select area' : `${MS.zoneHasOffer(q.zone) ? `<s class="was">${money(q.zone.fee)}</s> ` : ''}${q.n} × ${money(q.fee)} = ${money(q.n * q.fee)}`}</span></div>
+      <div class="summary__row" style="padding-top:8px;border-top:1px dashed var(--line)"><span>Total for the month</span><span>${money(q.total)}</span></div>
+      ${q.credit > 0 ? `<div class="summary__row saving"><span>Credit from skipped deliveries</span><span>−${money(q.credit)}</span></div>` : ''}
+      <div class="summary__row" style="font-size:1.1rem"><span style="color:var(--cocoa);font-weight:800">To pay now</span><strong>${money(q.pay)}</strong></div>
     </div>`;
   }
-  function openSub(planId) {
+  /** Subscribing needs an account (phone + one-time code) so the customer can manage the plan later. */
+  function openSub(planId, month) {
     const p = MS.state.plans.find((x) => x.id === planId); if (!p) return;
-    const opts = MS.subMonthOptions(p);
-    if (!opts.length) return toast('This plan can’t be booked right now.', { warn: true });
-    sub = { ...sub, planId, month: opts[opts.length - 1].month, step: 'month', note: '' };
+    if (!account) return openAccount({ planId, month });
+    const opts = availableMonths(p);
+    if (!opts.length) return toast('You’re already subscribed for every month we can book right now.', { warn: true });
+    co.details.phone = account.phone;
+    if (!co.details.name && account.name) co.details.name = account.name;
+    sub = { ...sub, planId, month: opts.some((o) => o.month === month) ? month : defaultMonth(opts).month, step: 'month', note: '' };
     renderSub(); showLayer($('#subModal'));
   }
   function renderSub() {
@@ -680,7 +709,7 @@
     const body = $('#subBody'), S = MS.state.settings;
     const step = (n) => `<p class="eyebrow">Monthly plan · Step ${n} of 3</p>`;
     if (sub.step === 'month') {
-      const opts = MS.subMonthOptions(q.p);
+      const opts = availableMonths(q.p);
       body.innerHTML = `<div class="co-step">${step(1)}
         <h3 id="subTitle">${esc(q.p.name)}</h3>
         <p class="modal__sub">${q.items.map((x) => `${x.qty} × ${esc(x.name)}`).join(', ')} · delivered ${MS.fmtDays(q.p.days)}</p>
@@ -702,10 +731,10 @@
         <form class="co-form" id="subForm" novalidate>
           <div class="field-row">
             <div class="field"><label for="sName">Full name</label><input id="sName" name="name" autocomplete="name" value="${esc(d.name)}" placeholder="Ama Mensah" /></div>
-            <div class="field"><label for="sPhone">Phone number</label><input id="sPhone" name="phone" inputmode="tel" autocomplete="tel" value="${esc(d.phone)}" placeholder="024 000 0000" /></div>
+            <div class="field"><label for="sPhone">Phone number</label><input id="sPhone" name="phone" inputmode="tel" autocomplete="tel" value="${esc(account ? account.phone : d.phone)}" ${account ? 'readonly title="Your account phone number"' : ''} placeholder="024 000 0000" /></div>
           </div>
           <div class="field"><label for="sZone">Delivery area</label>
-            <select id="sZone" name="zone"><option value="">Select your area…</option>${S.zones.map((z) => `<option value="${z.id}" ${z.id === d.zone ? 'selected' : ''}>${esc(z.name)} · ${money(z.fee)} per delivery</option>`).join('')}</select>
+            <select id="sZone" name="zone"><option value="">Select your area…</option>${S.zones.map((z) => `<option value="${z.id}" ${z.id === d.zone ? 'selected' : ''}>${esc(z.name)} · ${zoneLabel(z, ' per delivery')}</option>`).join('')}</select>
           </div>
           <div class="field"><label for="sAddr">Delivery address</label><input id="sAddr" name="address" autocomplete="street-address" value="${esc(d.address)}" placeholder="House number, street or hall & room" /></div>
           <div class="field"><label for="sLand">Landmark <span style="font-weight:500;color:var(--ink-soft)">(optional)</span></label><input id="sLand" name="landmark" value="${esc(d.landmark)}" placeholder="e.g. opposite the Shell station" /></div>
@@ -737,7 +766,7 @@
             <div class="field"><label for="subCardCvc">CVC</label><input id="subCardCvc" inputmode="numeric" autocomplete="cc-csc" placeholder="123" maxlength="4" /></div>
           </div>`}
         </div>
-        <button class="btn btn--primary btn--lg btn--block" data-action="sub-confirm">${ICON.lock} Pay ${money(q.total)}</button>
+        <button class="btn btn--primary btn--lg btn--block" data-action="sub-confirm">${ICON.lock} ${q.pay ? `Pay ${money(q.pay)}` : 'Confirm · covered by your credit'}</button>
         <div class="secure">${ICON.shield} Secured by our payment partner. Demo only: no money is charged.</div>
         <button class="btn btn--ghost btn--block" style="margin-top:10px" data-action="sub-back-details">Back to details</button>
       </div>`;
@@ -745,7 +774,7 @@
     }
     if (sub.step === 'processing') {
       body.innerHTML = sub.pay === 'momo'
-        ? `<div class="co-step processing"><div class="phone"><span>Approve ${money(q.total)} to Maison Sucré?</span></div><h3 style="padding:0">Check your phone</h3><p>We’ve sent a payment prompt to <b>${esc(sub.momo)}</b>. Enter your ${esc(sub.network)} MoMo PIN to approve.</p><div class="spinner"></div></div>`
+        ? `<div class="co-step processing"><div class="phone"><span>Approve ${money(q.pay)} to Maison Sucré?</span></div><h3 style="padding:0">Check your phone</h3><p>We’ve sent a payment prompt to <b>${esc(sub.momo)}</b>. Enter your ${esc(sub.network)} MoMo PIN to approve.</p><div class="spinner"></div></div>`
         : `<div class="co-step processing"><div class="spinner"></div><h3 style="padding:0">Processing payment…</h3><p>Please don’t close this window.</p></div>`;
       return;
     }
@@ -758,8 +787,9 @@
         <div class="order-no">${s.number}</div>
         <p style="font-size:.92rem;margin-bottom:4px">${deliveriesTxt(s.deliveries)} · first one on <b>${fmtDate(s.dates[0], { longMonth: true })}</b></p>
         <div class="sub-dates">${s.dates.map((d) => `<span>${fmtDate(d, { short: true })}</span>`).join('')}</div>
-        <p class="fine">Need to skip a day or change your address? Contact Maison Sucré with your plan number.</p>
-        <button class="btn btn--primary btn--lg btn--block" data-close>Done</button>
+        <p class="fine">You can skip a day, change your address or pay for next month any time from <b>My plan</b>.</p>
+        <button class="btn btn--primary btn--lg btn--block" data-action="account">Go to My plan</button>
+        <button class="btn btn--ghost btn--block" style="margin-top:8px" data-close>Done</button>
       </div>`;
     }
   }
@@ -781,7 +811,8 @@
   }
   function subPay() {
     const body = $('#subBody'); clearErrs(body);
-    if (sub.pay === 'momo') {
+    if (subQuote().pay === 0) { /* fully covered by credit: nothing to charge */ }
+    else if (sub.pay === 'momo') {
       sub.momo = $('#subMomo').value.trim();
       if (!validPhone(sub.momo)) return fieldErr($('#subMomo'), 'Enter your Mobile Money number');
     } else {
@@ -801,8 +832,109 @@
         paymentMethod: sub.pay === 'momo' ? `${sub.network} MoMo` : 'Card',
       });
       if (!s) { toast('Sorry, something changed. Please try again.', { warn: true }); sub.step = 'month'; return renderSub(); }
+      account.name = s.customer.name; saveAccount();
       sub.result = s; sub.step = 'done'; renderSub(); renderPlans(); confetti();
     }, sub.pay === 'momo' ? 3600 : 2200);
+  }
+
+  /* ---------------- Customer account: log in with phone + one-time code, then "My plan" ---------------- */
+  const ACCOUNT_KEY = 'maisonSucre.proto.customer';
+  const DEMO_CODE = '123456';
+  let account = null;
+  try { account = JSON.parse(localStorage.getItem(ACCOUNT_KEY) || 'null'); } catch {}
+  const saveAccount = () => { try { account ? localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account)) : localStorage.removeItem(ACCOUNT_KEY); } catch {} renderAccountBtn(); };
+  let acct = { step: 'phone', phone: '', pending: null, editAddr: null };
+  function renderAccountBtn() {
+    $('#acctBtnText').textContent = account ? 'My plan' : 'Log in';
+    $('#acctBtn').setAttribute('aria-label', account ? 'My plan' : 'Log in');
+  }
+  function openAccount(pending) {
+    acct = { step: account ? 'home' : 'phone', phone: '', pending: pending || null, editAddr: null };
+    renderAccount(); showLayer($('#acctModal'));
+  }
+  function renderAccount() {
+    const body = $('#acctBody');
+    if (acct.step === 'phone') {
+      body.innerHTML = `<div class="co-step">
+        <p class="eyebrow">My account</p>
+        <h3 id="acctTitle">Log in with your phone</h3>
+        <p class="modal__sub">${acct.pending ? 'Log in first so you can manage your plan later. ' : ''}We’ll text you a one-time code. No password needed.</p>
+        <form class="co-form" id="acctPhoneForm" novalidate>
+          <div class="field"><label for="acctPhone">Phone number</label><input id="acctPhone" inputmode="tel" autocomplete="tel" value="${esc(acct.phone || co.details.phone || '')}" placeholder="024 000 0000" /></div>
+          <button class="btn btn--primary btn--lg btn--block" type="submit">Send code</button>
+        </form>
+        <p class="fine" style="margin-top:14px">Preview: use <b>020 000 0001</b> to see a sample plan with a skipped day and credit.</p>
+      </div>`;
+      return;
+    }
+    if (acct.step === 'code') {
+      body.innerHTML = `<div class="co-step">
+        <p class="eyebrow">My account</p>
+        <h3 id="acctTitle">Enter your code</h3>
+        <p class="modal__sub">We sent a 6-digit code to <b>${esc(acct.phone)}</b>.</p>
+        <form class="co-form" id="acctCodeForm" novalidate>
+          <div class="field"><label for="acctCode">One-time code</label><input id="acctCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" class="otp" /></div>
+          <button class="btn btn--primary btn--lg btn--block" type="submit">Log in</button>
+        </form>
+        <p class="fine" style="margin-top:14px">Preview: the code is always <b>${DEMO_CODE}</b>. <button class="link" data-action="acct-change-phone">Use a different number</button></p>
+      </div>`;
+      return;
+    }
+    // home: My plan
+    const subs = MS.subsOfPhone(account.phone).slice().sort((a, b) => (a.status === 'Cancelled') - (b.status === 'Cancelled') || b.month.localeCompare(a.month));
+    const credit = MS.creditFor(account.phone);
+    const today = MS.ymd(MS.now());
+    const plan = activePlans()[0];
+    const renewOpts = plan ? availableMonths(plan) : [];
+    const first = (account.name || '').split(' ')[0];
+    body.innerHTML = `<div class="co-step">
+      <p class="eyebrow">My plan</p>
+      <h3 id="acctTitle">${first ? `Hi, ${esc(first)}` : 'My plan'}</h3>
+      <p class="modal__sub">Signed in as ${esc(account.phone)} · <button class="link" data-action="acct-logout">Log out</button></p>
+      ${credit > 0 ? `<div class="credit">${ICON.star}<span>You have <b>${money(credit)}</b> credit from skipped deliveries. It comes off your next month automatically.</span></div>` : ''}
+      ${subs.length ? subs.map((s) => {
+        const upcoming = s.dates.filter((d) => d >= today), past = s.dates.filter((d) => d < today);
+        const delivered = s.dates.filter((d) => MS.deliveryStatus(s, d) === 'Delivered').length;
+        const live = s.status === 'Active' && upcoming.length;
+        return `<div class="my-sub ${live ? '' : 'is-done'}">
+          <div class="my-sub__head"><div><strong>${esc(s.planName)}</strong><small>${MS.monthLabel(s.month)} · ${s.number}</small></div>
+            <span class="tagx tagx--${s.status === 'Cancelled' ? 'muted' : live ? 'ok' : 'muted'}">${s.status === 'Cancelled' ? 'Cancelled' : live ? 'Active' : 'Finished'}</span></div>
+          ${live ? `
+            <p class="my-sub__meta">${delivered} delivered · ${MS.skippedCount(s)} skipped · ${upcoming.filter((d) => MS.deliveryStatus(s, d) !== 'Skipped').length} to come</p>
+            <div class="my-days">${upcoming.map((d) => {
+              const st = MS.deliveryStatus(s, d), can = MS.canSkip(s, d);
+              return `<div class="my-day ${st === 'Skipped' ? 'is-skipped' : ''}"><span>${fmtDate(d, { short: true })}</span><em class="st st--${st.split(' ')[0].toLowerCase()}">${st === 'New' ? 'Scheduled' : st}</em>${can ? `<button class="link" data-skip="${s.id}|${d}|${st === 'Skipped' ? 0 : 1}">${st === 'Skipped' ? 'Undo' : 'Skip'}</button>` : '<i></i>'}</div>`;
+            }).join('')}</div>
+            <p class="fine" style="text-align:left;margin:8px 0 12px">Skip any day until ${fmtHour(MS.state.settings.closeHour)} the evening before. Each skipped day becomes credit on your next month.</p>
+            <div class="my-sub__addr">${acct.editAddr === s.id ? `
+              <form id="addrForm" data-sub="${s.id}" class="co-form" novalidate><div class="field"><label for="addrIn">Delivery address</label><input id="addrIn" value="${esc(s.customer.address)}" /></div>
+              <div style="display:flex;gap:8px"><button class="btn btn--primary btn--sm" type="submit">Save address</button><button class="btn btn--ghost btn--sm" type="button" data-action="acct-addr-cancel">Cancel</button></div></form>`
+              : `<span><b>Delivering to</b> ${esc(s.customer.address)} · ${esc(s.customer.zone)}</span><button class="link" data-editaddr="${s.id}">Change</button>`}</div>
+            <button class="link link--danger" data-mycancel="${s.id}">Cancel this plan</button>`
+          : `<p class="my-sub__meta">${past.length ? `${delivered} deliveries made` : 'No deliveries'}${MS.skippedCount(s) ? ` · ${MS.skippedCount(s)} skipped` : ''}</p>`}
+        </div>`;
+      }).join('') : `<div class="empty" style="padding:24px 0"><h4>No plan yet</h4><p>Subscribe once and get breakfast delivered all month.</p></div>`}
+      ${renewOpts.length ? (() => { const o = defaultMonth(renewOpts); return `<button class="btn btn--primary btn--lg btn--block" style="margin-top:16px" data-renew="${plan.id}|${o.month}">${subs.some((s) => s.status === 'Active') ? `Pay for ${o.label}` : `Subscribe for ${o.label}`}${credit ? ` · ${money(credit)} credit applied` : ''}</button>`; })() : ''}
+    </div>`;
+  }
+  function acctSendCode(f) {
+    clearErrs(f);
+    const v = $('#acctPhone').value.trim();
+    if (!validPhone(v)) return fieldErr($('#acctPhone'), 'Enter a valid phone number');
+    acct.phone = v; acct.step = 'code'; renderAccount();
+    toast(`Code sent to ${esc(v)}. (Preview code: ${DEMO_CODE})`);
+    setTimeout(() => $('#acctCode')?.focus(), 50);
+  }
+  function acctVerify(f) {
+    clearErrs(f);
+    if ($('#acctCode').value.trim() !== DEMO_CODE) return fieldErr($('#acctCode'), 'That code isn’t right. Try again.');
+    const known = MS.subsOfPhone(acct.phone)[0];
+    account = { phone: acct.phone, name: known ? known.customer.name : co.details.name || '' };
+    saveAccount(); renderPlans();
+    toast('You’re logged in ✓');
+    const p = acct.pending; acct.pending = null;
+    if (p) return openSub(p.planId, p.month);
+    acct.step = 'home'; renderAccount();
   }
 
   /* ---------------- Reviews ---------------- */
@@ -941,7 +1073,7 @@
   /* ---------------- Render all ---------------- */
   function renderAll() {
     validateCartDate();
-    renderCopy(); renderStatus(); renderContext(); renderChips(); renderMenu(); renderCartUI(); renderRolls(); renderPlans(); renderReviews(); renderContact(); renderProto(); renderProtoClock();
+    renderCopy(); renderAccountBtn(); renderZoneOffers(); renderStatus(); renderContext(); renderChips(); renderMenu(); renderCartUI(); renderRolls(); renderPlans(); renderReviews(); renderContact(); renderProto(); renderProtoClock();
   }
 
   /* ---------------- Events ---------------- */
@@ -968,6 +1100,20 @@
     }
     if (d.star) return setRating(Number(d.star));
     if (d.plan) return openSub(d.plan);
+    if (d.skip) {
+      const [id, date, on] = d.skip.split('|');
+      const s = MS.state.subscriptions.find((x) => x.id === id);
+      if (!s || !MS.canSkip(s, date)) return toast('This delivery can no longer be changed.', { warn: true });
+      MS.setSkipped(id, date, on === '1'); renderAccount(); renderPlans();
+      return toast(on === '1' ? `Skipped ${fmtDate(date, { short: true })}. ${money(s.perDelivery + s.deliveryFee)} credit added to your next month.` : `${fmtDate(date, { short: true })} is back on`);
+    }
+    if (d.editaddr) { acct.editAddr = d.editaddr; renderAccount(); return $('#addrIn')?.focus(); }
+    if (d.mycancel) {
+      if (!confirm('Cancel this plan? Your remaining deliveries will stop and Maison Sucré will refund what you haven’t received.')) return;
+      MS.cancelSubscription(d.mycancel); renderAccount(); renderPlans();
+      return toast('Your plan has been cancelled');
+    }
+    if (d.renew) { const [pid, m] = d.renew.split('|'); return openSub(pid, m); }
     if (d.subpay) { sub.momo = $('#subMomo')?.value || sub.momo; sub.pay = d.subpay; return renderSub(); }
     if (d.subnet) { sub.momo = $('#subMomo')?.value || sub.momo; sub.network = d.subnet; return renderSub(); }
     if (d.pay) { co.pay = d.pay; return renderCheckout(); }
@@ -982,6 +1128,12 @@
     switch (d.action) {
       case 'pick-date': return openDateModal();
       case 'write-review': return openReview();
+      case 'account': e.preventDefault(); return openAccount();
+      case 'acct-change-phone': acct.step = 'phone'; return renderAccount();
+      case 'acct-addr-cancel': acct.editAddr = null; return renderAccount();
+      case 'acct-logout':
+        account = null; saveAccount(); renderPlans(); acct.step = 'phone'; renderAccount();
+        return toast('You’re logged out');
       case 'sub-details': sub.step = 'details'; return renderSub();
       case 'sub-back-month': subReadDetails(); sub.step = 'month'; return renderSub();
       case 'sub-pay': return subToPay();
@@ -1007,6 +1159,7 @@
   $('#dateConfirm').addEventListener('click', confirmDate);
   $('#scrim').addEventListener('click', () => hideLayer());
   $('#cartBtn').addEventListener('click', openCart);
+  $('#acctBtn').addEventListener('click', () => openAccount());
   $('#mbar').addEventListener('click', openCart);
   $('#navDate').addEventListener('click', openDateModal);
   $('#drawerDate').addEventListener('click', () => { hideLayer(); setTimeout(openDateModal, 200); });
@@ -1038,8 +1191,17 @@
 
   // Review form
   document.addEventListener('submit', (e) => {
-    if (e.target.id !== 'reviewForm') return;
-    e.preventDefault(); submitReview(e.target);
+    const f = e.target;
+    if (f.id === 'reviewForm') { e.preventDefault(); return submitReview(f); }
+    if (f.id === 'acctPhoneForm') { e.preventDefault(); return acctSendCode(f); }
+    if (f.id === 'acctCodeForm') { e.preventDefault(); return acctVerify(f); }
+    if (f.id === 'addrForm') {
+      e.preventDefault();
+      const v = $('#addrIn').value.trim();
+      if (v.length < 4) return fieldErr($('#addrIn'), 'Add your delivery address');
+      MS.updateSubAddress(f.dataset.sub, v); acct.editAddr = null; renderAccount();
+      return toast('Delivery address updated ✓');
+    }
   });
 
   // Launch sign-up
