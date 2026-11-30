@@ -4,7 +4,7 @@
    admin dashboard share the same "database" in the same browser.
    ========================================================================== */
 (function () {
-  const KEY = 'maisonSucre.proto.v1';
+  const KEY = 'maisonSucre.proto.v2'; // v2: client feedback round 2 (fresh sample data for everyone)
   const SIM_KEY = 'maisonSucre.proto.sim';
 
   const IMG = (id, w = 800) =>
@@ -68,17 +68,12 @@
   ];
 
   /* Monthly subscription plans: fixed items delivered on set weekdays (0 = Sunday) for a whole month,
-     priced per delivery at the items' regular price minus discountPct. */
+     priced per delivery at the items' regular price minus discountPct (item offers never stack with plans).
+     Customers pay manually for one month at a time. */
   const SEED_PLANS = [
-    { id: 'plan-weekday', name: 'Weekday Breakfast', active: true, discountPct: 10, days: [1, 2, 3, 4, 5],
-      desc: 'Start every workday right: a full breakfast combo and a fresh orange juice at your door.',
-      items: [{ id: 'combo', qty: 1 }, { id: 'orange', qty: 1 }] },
-    { id: 'plan-coffee', name: 'Morning Coffee Club', active: true, discountPct: 15, days: [1, 2, 3, 4, 5, 6],
-      desc: 'Your iced coffee, made fresh and delivered every morning except Sunday.',
-      items: [{ id: 'iced-coffee', qty: 1 }] },
-    { id: 'plan-rolls', name: 'Cinnamon Roll Saturdays', active: true, discountPct: 10, days: [6],
-      desc: 'Four signature rolls every Saturday, so you never miss a batch.',
-      items: [{ id: 'roll-classic', qty: 2 }, { id: 'roll-biscoff', qty: 2 }] },
+    { id: 'plan-combo', name: 'Breakfast Combo Plan', active: true, discountPct: 10, days: [1, 2, 3, 4, 5, 6],
+      desc: 'Our best-selling Breakfast Combo at your door every morning, Monday to Saturday.',
+      items: [{ id: 'combo', qty: 1 }] },
   ];
 
   const SEED_SETTINGS = {
@@ -87,8 +82,10 @@
     weeklyOrderDay: 5,    // Friday (0 = Sunday) — cinnamon rolls, produced the next day
     paused: false,
     blockedDates: [],     // production dates the kitchen is closed (YYYY-MM-DD)
+    closedDays: [0],      // weekdays the kitchen is always closed (0 = Sunday)
+    // offerFee = discounted delivery fee for that area (blank/null = no offer, 0 = free delivery)
     zones: [
-      { id: 'legon', name: 'Legon / UG Campus', fee: 20 },
+      { id: 'legon', name: 'Legon / UG Campus', fee: 20, offerFee: 10 },
       { id: 'east-legon', name: 'East Legon', fee: 25 },
       { id: 'madina', name: 'Madina / Adenta', fee: 30 },
       { id: 'airport', name: 'Airport / Cantonments', fee: 30 },
@@ -210,23 +207,26 @@
       r(260, 'Ama Owusu', 5, 'Best breakfast combo in Accra, hands down. The fresh juice makes it.', ''),
     ];
   }
-  /** Sample subscriptions for the current month (dates and totals are filled in by rebase()). */
+  /** Sample subscriptions for the current month (dates, statuses and totals are filled in by rebase()).
+      seedSkip = how many upcoming deliveries the customer has skipped (to show credit). */
   function seedSubscriptions() {
-    const mk = (n, planId, name, phone, zone, address, note, method, minsAgo, status = 'Active') => {
-      const plan = SEED_PLANS.find((p) => p.id === planId), z = SEED_SETTINGS.zones.find((x) => x.id === zone);
+    const mk = (n, name, phone, zone, address, note, method, minsAgo, status = 'Active', seedSkip = 0, seedMonth = 0) => {
+      const plan = SEED_PLANS[0], z = SEED_SETTINGS.zones.find((x) => x.id === zone);
       return {
-        id: 's' + n, number: 'SUB-' + n, planId, planName: plan.name, seedMonth: 0, seedMins: minsAgo,
+        id: 's' + n, number: 'SUB-' + n, planId: plan.id, planName: plan.name, seedMonth, seedMins: minsAgo, seedSkip,
         items: plan.items.map((x) => { const i = SEED_ITEMS.find((y) => y.id === x.id); return { id: x.id, name: i.name, price: i.price, qty: x.qty }; }),
-        discountPct: plan.discountPct, days: plan.days.slice(), month: '', dates: [],
-        customer: { name, phone, zone: z.name, address }, zoneFee: z.fee, note,
-        payment: { method, status: 'Paid' }, status, createdAt: '',
+        discountPct: plan.discountPct, days: plan.days.slice(), month: '', dates: [], dstatus: {},
+        customer: { name, phone, zone: z.name, address }, zoneId: z.id, zoneFee: z.offerFee != null && z.offerFee < z.fee ? z.offerFee : z.fee, note,
+        payment: { method, status: 'Paid' }, creditApplied: 0, status, createdAt: '',
       };
     };
     return [
-      mk(2003, 'plan-weekday', 'Ama Mensah', '020 000 0001', 'east-legon', 'Lagos Ave, House 14', 'Juice without ice please', 'MTN MoMo', 9000),
-      mk(2002, 'plan-coffee', 'Kwesi Appiah', '020 000 0013', 'legon', 'Akuafo Hall, Room 21', '', 'Card', 12000),
-      mk(2001, 'plan-rolls', 'Efua Asante', '020 000 0003', 'airport', 'Airport Residential, 5th St', 'Leave with security if I’m out', 'Telecel Cash', 20000),
-      mk(2000, 'plan-weekday', 'Yaw Owusu', '020 000 0004', 'madina', 'Zongo Junction, near Total', '', 'MTN MoMo', 30000, 'Cancelled'),
+      // Ama has renewed for next month and skipped a day there (shows credit in "My plan")
+      mk(2004, 'Ama Mensah', '020 000 0001', 'east-legon', 'Lagos Ave, House 14', 'Please call when you arrive', 'MTN MoMo', 600, 'Active', 1, 1),
+      mk(2003, 'Ama Mensah', '020 000 0001', 'east-legon', 'Lagos Ave, House 14', 'Please call when you arrive', 'MTN MoMo', 9000),
+      mk(2002, 'Kwesi Appiah', '020 000 0013', 'legon', 'Akuafo Hall, Room 21', '', 'Card', 12000),
+      mk(2001, 'Efua Asante', '020 000 0003', 'airport', 'Airport Residential, 5th St', 'Leave with security if I’m out', 'Telecel Cash', 20000),
+      mk(2000, 'Yaw Owusu', '020 000 0004', 'madina', 'Zongo Junction, near Total', '', 'MTN MoMo', 30000, 'Cancelled'),
     ];
   }
   function fresh() {
@@ -241,7 +241,7 @@
       plans: JSON.parse(JSON.stringify(SEED_PLANS)),
       subscriptions: seedSubscriptions(),
       nextOrder: 1049,
-      nextSub: 2004,
+      nextSub: 2005,
     };
   }
   /** Sample orders/sign-ups are stored relative to "now", so they always look current (also under the preview clock). */
@@ -254,11 +254,21 @@
     });
     state.signups.forEach((s) => { if (typeof s.seedH === 'number') s.at = new Date(t.getTime() - s.seedH * 36e5).toISOString(); });
     state.reviews.forEach((r) => { if (typeof r.seedH === 'number') r.at = new Date(t.getTime() - r.seedH * 36e5).toISOString(); });
+    const todayStr = ymd(today);
     state.subscriptions.forEach((s) => {
       if (typeof s.seedMonth !== 'number') return;
-      s.month = ymd(today).slice(0, 7);
+      const [ty, tm] = todayStr.split('-').map(Number), mi = tm - 1 + s.seedMonth;
+      s.month = `${ty + Math.floor(mi / 12)}-${pad((mi % 12) + 1)}`;
       s.dates = deliveryDates(s, s.month);
       s.createdAt = new Date(t.getTime() - s.seedMins * 6e4).toISOString();
+      // Past deliveries were delivered; today's is out for delivery; skip the next N upcoming ones.
+      // Only recomputed when the (preview) date changes, so status updates made in the admin stick.
+      if (s.seededFor !== todayStr) {
+        s.seededFor = todayStr;
+        s.dstatus = {};
+        s.dates.forEach((d) => { if (d < todayStr) s.dstatus[d] = 'Delivered'; else if (d === todayStr) s.dstatus[d] = 'Out for delivery'; });
+        s.dates.filter((d) => d > todayStr).slice(1, 1 + (s.seedSkip || 0)).forEach((d) => { s.dstatus[d] = 'Skipped'; });
+      }
       Object.assign(s, subTotals(s, s.dates.length));
     });
   }
@@ -294,7 +304,13 @@
   /* ---------------- Pre-order schedule rules ----------------- */
   const S = () => state.settings;
   const cat = (id) => state.categories.find((c) => c.id === id);
-  const isBlocked = (dateStr) => S().blockedDates.includes(dateStr);
+  /** Closed for production: a blocked date, or a weekday the kitchen is always closed (e.g. Sundays). */
+  const isBlocked = (dateStr) => S().blockedDates.includes(dateStr) || (S().closedDays || []).includes(fromYmd(dateStr).getUTCDay());
+
+  /* ---------------- Delivery areas ----------------- */
+  const zoneHasOffer = (z) => !!z && z.offerFee !== null && z.offerFee !== undefined && z.offerFee !== '' && Number(z.offerFee) >= 0 && Number(z.offerFee) < z.fee;
+  /** The delivery fee a customer pays for an area (the offer fee when one is set). */
+  const zoneFee = (z) => (!z ? 0 : zoneHasOffer(z) ? Number(z.offerFee) : z.fee);
 
   /** Is the regular ordering window open right now? (for tomorrow's production) */
   function windowOpenNow(t = now()) {
@@ -398,8 +414,28 @@
     return [{ month: m0, dates: deliveryDates(p, m0, first) }, { month: m1, dates: deliveryDates(p, m1) }]
       .filter((o) => o.dates.length).map((o) => ({ ...o, label: monthLabel(o.month) }));
   }
-  /** Active subscriptions with a delivery on this date. */
-  const subsFor = (dateStr) => state.subscriptions.filter((s) => s.status === 'Active' && s.dates.includes(dateStr));
+  /* Each plan delivery is tracked on its own: New → Preparing → Out for delivery → Delivered, or Skipped by the customer. */
+  const DELIVERY_STATUSES = ['New', 'Preparing', 'Out for delivery', 'Delivered'];
+  const deliveryStatus = (s, dateStr) => (s.dstatus && s.dstatus[dateStr]) || 'New';
+  /** Active subscriptions with a (not skipped) delivery on this date. */
+  const subsFor = (dateStr) => state.subscriptions.filter((s) => s.status === 'Active' && s.dates.includes(dateStr) && deliveryStatus(s, dateStr) !== 'Skipped');
+  /** Customers can skip a delivery until the ordering window for that day closes (6pm the day before). */
+  const canSkip = (s, dateStr) => {
+    const first = firstOrderableDate();
+    return s.status === 'Active' && !!first && dateStr >= first && ['New', 'Skipped'].includes(deliveryStatus(s, dateStr));
+  };
+  const skippedCount = (s) => s.dates.filter((d) => deliveryStatus(s, d) === 'Skipped').length;
+
+  /* ---------------- Customer accounts (phone number + one-time code) ----------------- */
+  const normPhone = (p) => String(p || '').replace(/\D/g, '').slice(-9); // "024 000 0000" and "+233 24 000 0000" match
+  const subsOfPhone = (phone) => state.subscriptions.filter((s) => normPhone(s.customer.phone) === normPhone(phone));
+  /** Credit from skipped deliveries (food + delivery for each), minus credit already used on later months. */
+  function creditFor(phone) {
+    const subs = subsOfPhone(phone);
+    const earned = subs.reduce((t, s) => t + skippedCount(s) * (s.perDelivery + s.deliveryFee), 0);
+    const used = subs.reduce((t, s) => t + (s.creditApplied || 0), 0);
+    return Math.max(0, earned - used);
+  }
 
   const isSoldOut = (itemId, dateStr) => !!(dateStr && (state.soldOut[dateStr] || []).includes(itemId));
   /** Status of a calendar day for the booking calendar. */
@@ -434,28 +470,55 @@
     const order = {
       id: 'o' + n, number: 'MS-' + n, productionDate, createdAt: now().toISOString(),
       items, note, customer: { ...customer, zone: zone ? zone.name : '' },
-      subtotal, deliveryFee: zone ? zone.fee : 0, total: subtotal + (zone ? zone.fee : 0),
+      subtotal, deliveryFee: zoneFee(zone), regularDeliveryFee: zone ? zone.fee : 0, total: subtotal + zoneFee(zone),
       payment: { method: paymentMethod, status: 'Paid' }, status: 'New',
     };
     state.orders.unshift(order);
     save();
     return order;
   }
+  /** New monthly subscription, paid up front. Credit from skipped deliveries is taken off the amount paid. */
   function placeSubscription({ planId, month, customer, zoneId, note, paymentMethod }) {
     const plan = state.plans.find((p) => p.id === planId);
     const opt = plan && subMonthOptions(plan).find((o) => o.month === month);
     if (!opt) return null;
     const zone = S().zones.find((z) => z.id === zoneId);
+    const credit = creditFor(customer.phone);
     const n = state.nextSub++;
     const s = {
       id: 's' + n, number: 'SUB-' + n, planId, planName: plan.name, items: planItems(plan), discountPct: plan.discountPct,
-      days: plan.days.slice(), month, dates: opt.dates, customer: { ...customer, zone: zone ? zone.name : '' }, zoneFee: zone ? zone.fee : 0,
-      note, payment: { method: paymentMethod, status: 'Paid' }, status: 'Active', createdAt: now().toISOString(),
+      days: plan.days.slice(), month, dates: opt.dates, dstatus: {}, customer: { ...customer, zone: zone ? zone.name : '' }, zoneId,
+      zoneFee: zoneFee(zone), note, payment: { method: paymentMethod, status: 'Paid' }, status: 'Active', createdAt: now().toISOString(),
     };
     Object.assign(s, subTotals(s, s.dates.length));
+    s.creditApplied = Math.min(credit, s.total);
+    s.amountPaid = s.total - s.creditApplied;
     state.subscriptions.unshift(s);
     save();
     return s;
+  }
+  const findSub = (id) => state.subscriptions.find((s) => s.id === id);
+  /** Customer skips (or un-skips) one delivery; the admin can also do it for them. */
+  function setSkipped(subId, dateStr, skip) {
+    const s = findSub(subId); if (!s || !s.dates.includes(dateStr)) return false;
+    s.dstatus = s.dstatus || {};
+    if (skip) s.dstatus[dateStr] = 'Skipped'; else delete s.dstatus[dateStr];
+    save(); return true;
+  }
+  function setDeliveryStatus(subId, dateStr, status) {
+    const s = findSub(subId); if (!s) return;
+    s.dstatus = s.dstatus || {};
+    if (status === 'New') delete s.dstatus[dateStr]; else s.dstatus[dateStr] = status;
+    save();
+  }
+  /** Customer updates where their plan is delivered (address and landmark; the area stays the same). */
+  function updateSubAddress(subId, address) {
+    const s = findSub(subId); if (!s) return;
+    s.customer.address = address; save();
+  }
+  function cancelSubscription(subId) {
+    const s = findSub(subId); if (!s) return;
+    s.status = 'Cancelled'; s.cancelledAt = now().toISOString(); save();
   }
   /** New customer review. A matching order number marks it "verified"; it waits for approval if the setting is on. */
   function addReview({ name, rating, text, orderNumber }) {
@@ -488,8 +551,11 @@
     dayStatus, nextWeeklyWindow, isBlocked, cat, weeklyInfo, singular,
     // offers & subscriptions
     onSale, priceOf, fmtDays, monthLabel, planItems, itemsBase, planPrice, deliveryDates, subTotals, subMonthOptions, subsFor, firstOrderableDate,
+    zoneFee, zoneHasOffer, DELIVERY_STATUSES, deliveryStatus, canSkip, skippedCount,
+    // customer accounts
+    normPhone, subsOfPhone, creditFor,
     // mutations
-    placeOrder, addSignup, addReview, placeSubscription,
+    placeOrder, addSignup, addReview, placeSubscription, setSkipped, setDeliveryStatus, updateSubAddress, cancelSubscription,
   };
   load();
 })();
