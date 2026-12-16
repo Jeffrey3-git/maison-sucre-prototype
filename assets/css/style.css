@@ -282,19 +282,14 @@ p { margin: 0; }
 .schedule__eg { font-size: .92rem; color: var(--ink-soft); }
 .schedule__eg strong { color: inherit; font-weight: 700; }
 .schedule__card--dark .schedule__eg strong { color: var(--gold); }
-.timeline { display: grid; gap: 14px; }
-.timeline__row { display: grid; grid-template-columns: 88px 1fr auto; align-items: center; gap: 14px; font-size: .85rem; }
-.timeline__day { font-weight: 700; }
-.timeline__note { color: var(--ink-soft); font-size: .8rem; min-width: 104px; text-align: right; }
-.schedule__card--dark .timeline__note { color: rgba(251, 245, 236, .6); }
-.timeline__bar { position: relative; height: 10px; border-radius: 99px; background: rgba(58, 18, 28, .08); }
-.schedule__card--dark .timeline__bar { background: rgba(255, 255, 255, .1); }
-.timeline__bar i { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--caramel); transform-origin: left; transform: scaleX(0); transition: transform 1.2s var(--ease) .3s; }
-.timeline__bar--deliver i { background: var(--sage); transition-delay: .7s; }
-.schedule__card--dark .timeline__bar i { background: var(--gold); }
-.schedule__card--dark .timeline__bar--deliver i { background: var(--blush); }
-.is-in .timeline__bar i { transform: scaleX(1); }
-@media (max-width: 420px) { .timeline__row { grid-template-columns: 72px 1fr; } .timeline__note { grid-column: 2; text-align: left; margin-top: -8px; } .schedule__card { padding: 26px 22px; } }
+.sched-steps { display: grid; gap: 0; margin: 0; border-top: 1px solid var(--line); }
+.sched-step { display: grid; grid-template-columns: 96px 1fr; gap: 16px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.sched-step dt { font-size: .72rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--caramel); }
+.sched-step dd { margin: 0; font-size: 1rem; }
+.sched-step dd strong { font-weight: 800; }
+.schedule__card--dark .sched-steps, .schedule__card--dark .sched-step { border-color: rgba(255, 255, 255, .16); }
+.schedule__card--dark .sched-step dt { color: var(--gold); }
+@media (max-width: 420px) { .sched-step { grid-template-columns: 1fr; gap: 2px; } .schedule__card { padding: 26px 22px; } }
 
 /* ---------- Menu ---------- */
 .menu { background: var(--paper); border-radius: 48px 48px 0 0; }

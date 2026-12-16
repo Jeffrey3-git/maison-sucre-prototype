@@ -109,7 +109,7 @@
   }
 
   /* ---------------- Settings-driven copy ---------------- */
-  // Elements marked data-s="key" get their text from settings/menu; data-s-bar timelines follow the window hours;
+  // Elements marked data-s="key" get their text from settings/menu;
   // data-weekly elements hide when there is no weekly menu.
   const NUM_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
   const listJoin = (arr, last) => (arr.length < 2 ? arr.join('') : `${arr.slice(0, -1).join(', ')} ${last} ${arr[arr.length - 1]}`);
@@ -146,8 +146,6 @@
     const badge = $('#heroBadgeText');
     const badgeText = `MAISON SUCRÉ · ${(S.badgeText || '').trim() ? S.badgeText.trim() + ' · ' : ''}`.toUpperCase();
     if (badge && badge.textContent !== badgeText) badge.textContent = badgeText;
-    const left = (S.openHour / 24) * 100, width = (Math.max(0, S.closeHour - S.openHour) / 24) * 100;
-    $$('[data-s-bar]').forEach((el) => { el.style.left = left + '%'; el.style.width = width + '%'; });
     const hasWeekly = n > 0;
     $$('[data-weekly]').forEach((el) => { el.hidden = !hasWeekly; });
     const meta = $('meta[name="description"]');
